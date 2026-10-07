@@ -1,0 +1,16 @@
+.stored-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.stored-image-placeholder.loading {
+  opacity: 0.55;
+}
+
+.stored-image-placeholder.failed {
+  opacity: 0.8;
+}

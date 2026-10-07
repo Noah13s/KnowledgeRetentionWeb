@@ -50,7 +50,7 @@ export default function PromptModal({ open, message, defaultValue = '', placehol
           }}
         />
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-          <button onClick={() => onConfirm(null)} style={{ padding: '8px 12px' }}>Cancel</button>
+          <button className="button-cancel" onClick={() => onConfirm(null)} style={{ padding: '8px 12px' }}>Cancel</button>
           <button onClick={() => onConfirm(inputRef.current ? inputRef.current.value : '')} style={{ padding: '8px 12px' }}>OK</button>
         </div>
       </div>

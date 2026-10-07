@@ -8,14 +8,6 @@
     align-content: start;
 }
 
-.card {
-    background: #1e1f26;
-    border-radius: 10px;
-    padding: 10px;
-    text-align: center;
-    overflow: hidden;
-}
-
 .thumbnail {
     width: auto;
     margin: auto;
@@ -42,8 +34,15 @@
     white-space: nowrap;
 }
 
+.card-subtitle {
+    margin-top: 3px;
+    color: var(--text-muted, #a9b3c4);
+    font-size: 11px;
+}
+
 .card {
-    background: #1e1f26;
+    border: 1px solid transparent;
+    background: var(--surface);
     border-radius: 10px;
     padding: 10px;
     text-align: center;
@@ -68,6 +67,8 @@
     /* Prevents the default orange/blue tap highlight color on mobile webviews */
     -webkit-tap-highlight-color: transparent;
 }
+
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Visually distinguish selected items */
 .card.selected {
@@ -97,6 +98,20 @@
 .card.confirmed {
   border-color: #2ecc71;
 }
+.card.category-muted { border-style: dashed; border-color: var(--muted); }
+.card.category-muted .thumbnail, .card.category-muted .placeholder-img { opacity: .45; filter: grayscale(1); }
+.card.category-muted .card-subtitle { color: var(--muted); }
+.card.category-muted.selected { border-style: solid; border-color: #3498db; }
 .selection-indicator.confirmed-indicator {
   background-color: #2ecc71;
+}
+
+@media (hover: hover) {
+    .card:hover {
+        border-color: rgba(115, 167, 255, .42);
+        background: var(--surface-raised);
+        transform: translateY(-2px);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, .2);
+    }
+    .card.selected:hover { transform: translateY(-2px) scale(.98); }
 }

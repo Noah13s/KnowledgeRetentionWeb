@@ -9,7 +9,10 @@ import {
 import type { LlmStatus, LlmConfig, DownloadProgress, CompletionStats } from '../../lib/localLlm';
 import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
+import { getQuizReminderPermission, getQuizReminderSettings, setQuizReminderSettings } from '../../lib/quizReminders';
+import type { QuizReminderSettings } from '../../lib/quizReminders';
 import { showToast } from '../../lib/toast';
+import { getSoundSettings, setSoundSettings, playSound } from '../../lib/sounds';
 import './AiSettingsPage.css';
 
 function formatBytes(bytes: number | null): string {
@@ -36,6 +39,9 @@ export default function AiSettingsPage() {
     const [testResult, setTestResult] = useState<string | null>(null);
     const [testStats, setTestStats] = useState<CompletionStats | null>(null);
     const [isTesting, setIsTesting] = useState(false);
+    const [reminderSettings, setReminderSettings] = useState<QuizReminderSettings>(getQuizReminderSettings());
+    const [reminderPermission, setReminderPermission] = useState('checking');
+    const [soundSettings, setSoundSettingsState] = useState(getSoundSettings);
 
     async function refresh() {
         setStatus(await getLlmStatus());
@@ -44,6 +50,7 @@ export default function AiSettingsPage() {
 
     useEffect(() => {
         const initialRefresh = window.setTimeout(() => void refresh(), 0);
+        void getQuizReminderPermission().then(setReminderPermission);
         const interval = window.setInterval(() => void refresh(), 1000);
         return () => {
             window.clearTimeout(initialRefresh);
@@ -123,6 +130,15 @@ export default function AiSettingsPage() {
         finally { setIsTesting(false); }
     }
 
+    async function saveReminderSettings(next: QuizReminderSettings) {
+        setReminderSettings(next);
+        try {
+            const enabled = await setQuizReminderSettings(next);
+            setReminderPermission(await getQuizReminderPermission());
+            showToast(next.enabled && !enabled ? 'Notification permission was not granted' : 'Reminder settings saved', next.enabled && !enabled ? 'error' : 'success');
+        } catch (error) { console.error(error); showToast('Could not save reminder settings', 'error'); }
+    }
+
     const downloadPercent = progress.totalBytes && progress.totalBytes > 0
         ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100)) : null;
     const statusText = status.isLoading
@@ -140,8 +156,32 @@ export default function AiSettingsPage() {
 
     return (
         <div className="screen settings-screen">
-            <PageHeader title="Settings" subtitle="Online and offline AI grading" />
+            <PageHeader title="Settings" subtitle="Sound, reminders and AI grading" />
             <div className="screen-scroll settings-scroll stack">
+                <section className="card-panel settings-section">
+                    <h2 className="section-title">Sound effects</h2>
+                    <p className="section-copy">Answer feedback and soft sounds for taps and selections. Works offline.</p>
+                    <label className="settings-row toggle-row" data-sound="none"><span><strong>Enable sounds</strong><small>Uses your device’s media volume.</small></span><input type="checkbox" checked={soundSettings.enabled} onChange={event => {
+                        const next = { ...soundSettings, enabled: event.target.checked };
+                        setSoundSettings(next); setSoundSettingsState(next); if (next.enabled) playSound('tap');
+                    }} /></label>
+                    <label className="settings-row"><span><strong>Sound volume</strong><small>{Math.round(soundSettings.volume * 100)}%</small></span><input aria-label="Sound volume" type="range" min="0" max="100" value={Math.round(soundSettings.volume * 100)} disabled={!soundSettings.enabled} onChange={event => {
+                        const next = { ...soundSettings, volume: Number(event.target.value) / 100 };
+                        setSoundSettings(next); setSoundSettingsState(next);
+                    }} onPointerUp={() => playSound('tap')} /></label>
+                    <div className="inline-actions" data-sound="none">
+                        <button disabled={!soundSettings.enabled || soundSettings.volume === 0} onClick={() => playSound('correct')}>Preview correct</button>
+                        <button disabled={!soundSettings.enabled || soundSettings.volume === 0} onClick={() => playSound('wrong')}>Preview wrong</button>
+                    </div>
+                </section>
+                <section className="card-panel settings-section">
+                    <div className="settings-section-heading"><div className="settings-section-icon"><Icon name="quiz" /></div><div><h2 className="section-title">Daily quiz reminder</h2><p className="section-copy">Build a small daily learning habit.</p></div></div>
+                    <label className="settings-row toggle-row"><span><strong>Remind me every day</strong><small>{reminderPermission === 'granted' ? 'Notifications allowed' : reminderPermission === 'denied' ? 'Permission denied in Android settings' : 'Permission requested when enabled'}</small></span><input type="checkbox" checked={reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, enabled: event.target.checked })} /></label>
+                    {reminderSettings.enabled && reminderPermission !== 'granted' && reminderPermission !== 'unavailable' && <button className="button-primary" onClick={() => void saveReminderSettings(reminderSettings)}>Allow notifications</button>}
+                    <label className="settings-row"><span><strong>First reminder</strong><small>Further nudges arrive two and four hours later.</small></span><input type="time" value={reminderSettings.firstReminderTime} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, firstReminderTime: event.target.value })} /></label>
+                    <label className="settings-row toggle-row"><span><strong>Ask me to do another</strong><small>One follow-up after your first quiz.</small></span><input type="checkbox" checked={reminderSettings.askForAnother} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, askForAnother: event.target.checked })} /></label>
+                </section>
+
                 <section className="card-panel settings-section ai-status-card">
                     <div className="settings-section-heading"><div className="settings-section-icon"><Icon name="brain" /></div><div><h2 className="section-title">AI answer grading</h2><p className="section-copy">{runtime === 'server' ? 'Gemma 4 E4B runs on your private server. Only the submitted quiz and grading examples are sent.' : runtime === 'ollama' ? 'Offline grading uses Ollama on this computer.' : 'Gemma 4 E4B runs on this phone. No connection to your server is made.'}</p></div></div>
                     <label>Grading mode<select aria-label="Grading mode" value={getLlmConfig().mode} disabled={isBusy || isTesting || progress.isDownloading} onChange={event => void handleModeChange(event.target.value as LlmConfig['mode'])}>

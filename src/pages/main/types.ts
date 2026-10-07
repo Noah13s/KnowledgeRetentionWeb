@@ -1,5 +1,6 @@
 export interface Category {
   id: string;
+  disabled?: boolean;
   Name: string;
   Description: string;
   ImageFile: string;
@@ -8,6 +9,7 @@ export interface Category {
 }
 
 export interface Quiz {
+  storagePath?: string;
   quizName: string;
   questionType: string;
   question: string;

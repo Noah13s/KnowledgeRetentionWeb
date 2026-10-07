@@ -17,6 +17,8 @@ The app includes:
 - AI Grader: select private-server grading online or local model inference offline. Both use the selected Gemma 4 E4B model.
 - Image Library: browse external image folders, import photos, create folders, rename/delete assets, and export/import data.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.
+- Sound effects: correct/wrong feedback, quiz completion, taps and selections, with persistent mute and volume controls in Settings. Sounds work offline.
+- Quiz reminders: native daily notifications return until a quiz is completed, followed by one optional extra-quiz prompt.
 
 ## Getting Started
 

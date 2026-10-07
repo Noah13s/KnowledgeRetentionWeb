@@ -1,15 +1,68 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import { App as CapacitorApp } from '@capacitor/app';
 import BottomNav from "./components/BottomNav";
 import CategoryPage from "./pages/main/CategoryEditor";
 import ImagePage from "./pages/main/ImageLibrary";
 import AiSettingsPage from './pages/main/AiSettingsPage';
+import Dashboard from './pages/main/Dashboard';
+import { ensureAppDataDirectories } from './lib/appData';
 import { warmupLocalLlmIfDownloaded, getLlmRuntime, setLlmAppActive } from './lib/localLlm';
+import { loadCategoriesJson, loadQuizJsonFiles } from './lib/quizFiles';
+import { installInteractionSounds, setSoundAppActive } from './lib/sounds';
 import type { ToastDetail } from './lib/toast';
 import { showToast } from './lib/toast';
+import {
+  addQuizReminderActionListener,
+  initializeQuizReminders,
+  refreshQuizReminders,
+} from './lib/quizReminders';
+
+function QuizReminderManager() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    // Reminder maintenance can schedule hundreds of native alarms. Let the
+    // first screen finish loading before doing that background work.
+    const reminderTimer = window.setTimeout(() => {
+      if (active) void initializeQuizReminders();
+    }, 4000);
+    let removeNotificationListener: (() => Promise<void>) | undefined;
+    let removeAppListener: (() => Promise<void>) | undefined;
+    addQuizReminderActionListener(() => navigate('/category')).then((listener) => {
+      if (!listener) return;
+      if (!active) {
+        void listener.remove();
+        return;
+      }
+      removeNotificationListener = listener.remove;
+    });
+
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void refreshQuizReminders();
+    }).then((listener) => {
+      if (!active) {
+        void listener.remove();
+        return;
+      }
+      removeAppListener = listener.remove;
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(reminderTimer);
+      void removeNotificationListener?.();
+      void removeAppListener?.();
+    };
+  }, [navigate]);
+
+  return null;
+}
+
 export default function App() {
   const [toast, setToast] = useState<ToastDetail | null>(null);
+  useEffect(() => installInteractionSounds(), []);
   const routerBase = import.meta.env.BASE_URL === '/'
     ? undefined
     : import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -19,7 +72,7 @@ export default function App() {
     let nativeActive = true;
     let nativeEventReceived = false;
     let removeListener: (() => Promise<void>) | undefined;
-    const setActive = (active: boolean) => { setLlmAppActive(active); };
+    const setActive = (active: boolean) => { setLlmAppActive(active); setSoundAppActive(active); };
     const update = () => setActive(nativeActive && document.visibilityState !== 'hidden');
     const hide = () => setActive(false);
     update();
@@ -63,7 +116,12 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
-    async function initializeModel() {
+    async function initializeAppDataAndModel() {
+      // Start both independent startup jobs immediately. Category pages share
+      // the data promise, while quiz grading shares the model warm-up promise.
+      void ensureAppDataDirectories()
+        .then(() => Promise.all([loadCategoriesJson(), loadQuizJsonFiles()]))
+        .catch((error) => console.warn('Could not preload quiz data:', error));
       const warmed = await warmupLocalLlmIfDownloaded();
       if (!active || !warmed) return;
 
@@ -74,7 +132,7 @@ export default function App() {
       showToast(message);
     }
 
-    void initializeModel();
+    void initializeAppDataAndModel();
     return () => {
       active = false;
     };
@@ -82,6 +140,7 @@ export default function App() {
 
   return (
     <BrowserRouter basename={routerBase}>
+      <QuizReminderManager />
       <div className="app-shell">
         <div className="app-content">
           <Routes>
@@ -89,6 +148,7 @@ export default function App() {
             <Route path="/image" element={<ImagePage />} />
             <Route path="/ai" element={<AiSettingsPage />} />
             <Route path="/category" element={<CategoryPage />} />
+            <Route path="/dashboard" element={<Dashboard />} />
           </Routes>
         </div>
 
