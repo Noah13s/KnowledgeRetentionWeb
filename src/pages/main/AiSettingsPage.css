@@ -1,0 +1,43 @@
+.settings-scroll { text-align: left; }
+.settings-ready-banner { padding: 10px 12px; border: 1px solid rgba(79,211,155,.45); border-radius: 12px; background: rgba(79,211,155,.12); color: var(--success); text-align: center; font-size: 13px; font-weight: 700; }
+.settings-section { display: flex; flex-direction: column; gap: 13px; }
+.settings-section-heading { display: flex; align-items: center; gap: 11px; }
+.settings-section-heading > div:last-child { min-width: 0; }
+.settings-section-icon { width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center; color: var(--accent); border-radius: 12px; background: var(--accent-soft); }
+.settings-row { min-height: 54px; display: flex; align-items: center; gap: 12px; padding-top: 11px; border-top: 1px solid var(--border); }
+.settings-row > span { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.settings-row strong { font-size: 13px; }
+.settings-row small, .muted-help, .model-meta { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.settings-row input[type="time"] { width: 115px; }
+.toggle-row input[type="checkbox"] { appearance: none; width: 46px; height: 26px; min-height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--surface-soft); position: relative; transition: background 150ms ease; }
+.toggle-row input[type="checkbox"]::after { content: ''; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; border-radius: 50%; background: var(--muted); transition: transform 150ms ease, background 150ms ease; }
+.toggle-row input[type="checkbox"]:checked { background: var(--accent-strong); }
+.toggle-row input[type="checkbox"]:checked::after { transform: translateX(20px); background: white; }
+.download-progress { display: flex; flex-direction: column; gap: 5px; }
+.download-progress__track { height: 7px; border-radius: 999px; overflow: hidden; background: var(--surface-soft); }
+.download-progress__track > div { height: 100%; background: var(--accent); transition: width 200ms ease; }
+.ollama-help { display: flex; flex-direction: column; gap: 7px; padding: 11px 12px; border: 1px solid rgba(255, 189, 102, .3); border-radius: 12px; background: rgba(255, 189, 102, .08); color: var(--text); font-size: 12px; line-height: 1.4; }
+.ollama-help code { display: block; overflow-x: auto; padding: 8px 9px; border-radius: 8px; background: rgba(0, 0, 0, .22); color: var(--accent); font-size: 11px; white-space: nowrap; }
+.ollama-help small { color: var(--muted); overflow-wrap: anywhere; }
+.grader-test-card label, .advanced-settings label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11px; }
+.settings-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.settings-field-grid > *, .advanced-settings label { min-width: 0; }
+.settings-field-grid input, .advanced-settings > label input { width: 100%; }
+.grader-result { border-radius: 10px; padding: 9px; font-weight: 750; text-align: center; }
+.grader-result.correct { color: var(--success); background: rgba(79,211,155,.12); }
+.grader-result.wrong { color: var(--danger); background: rgba(255,107,120,.12); }
+.grader-result.error { color: var(--warning); background: rgba(255,189,102,.12); }
+@media (max-width: 430px) {
+    .settings-field-grid { grid-template-columns: 1fr; }
+    .ai-status-card .inline-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ai-status-card .inline-actions button { width: 100%; min-width: 0; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+}
+
+@media (min-width: 1024px) and (hover: hover) {
+    .settings-scroll.stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 16px; }
+    .settings-section { min-height: 0; padding: 20px; }
+    .settings-section-heading { margin-bottom: 2px; }
+    .settings-section-icon { width: 44px; height: 44px; }
+    .settings-row { min-height: 62px; }
+    .grader-test-card, .settings-scroll > details.disclosure { align-self: start; }
+}

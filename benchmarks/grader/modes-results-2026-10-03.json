@@ -1,0 +1,68 @@
+{
+  "date": "2026-10-03",
+  "model": "Gemma 4 E4B",
+  "modelSha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+  "serverBackend": "Linux WebGPU on GTX 1650",
+  "serverPublicChecks": [
+    {
+      "id": "month-translation",
+      "passed": true,
+      "elapsedMs": 1355
+    },
+    {
+      "id": "wrong-direction",
+      "passed": true,
+      "elapsedMs": 2754
+    },
+    {
+      "id": "contradiction",
+      "passed": true,
+      "elapsedMs": 2712
+    },
+    {
+      "id": "paraphrase",
+      "passed": true,
+      "elapsedMs": 2570
+    }
+  ],
+  "phoneChecks": [
+    {
+      "id": "online-month",
+      "passed": true,
+      "verdict": "Correct",
+      "elapsedSinceClickMs": 1357
+    },
+    {
+      "id": "online-route",
+      "passed": true,
+      "server": 1,
+      "native": []
+    },
+    {
+      "id": "offline-month",
+      "passed": true,
+      "verdict": "Correct",
+      "elapsedSinceClickMs": 21170
+    },
+    {
+      "id": "offline-route",
+      "passed": true,
+      "server": 0,
+      "native": [
+        "initialize",
+        "grade",
+        "prepare"
+      ]
+    },
+    {
+      "id": "history-unchanged",
+      "passed": true
+    },
+    {
+      "id": "offline-persisted",
+      "passed": true
+    }
+  ],
+  "installedApkSha256": "30abf614fec43b73f516459c91652a1affd96255782cfc73ef737429fa8ca962",
+  "note": "Small functional screen only; no new 170-case validation or production accuracy claim. Phone inference checks preceded the final queue cleanup and credential-reset preservation; those final changes passed targeted runtime tests and were installed afterward."
+}

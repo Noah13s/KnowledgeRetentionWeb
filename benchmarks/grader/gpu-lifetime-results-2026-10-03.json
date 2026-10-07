@@ -1,0 +1,47 @@
+{
+  "checkedAt": "2026-10-03T10:45:42.975Z",
+  "rows": [
+    {
+      "id": "foreground-warm-grade",
+      "passed": true,
+      "elapsedMs": 1580,
+      "gpu": "3193997, 2600 MiB\n2604 MiB, P0, 22.11 W"
+    },
+    {
+      "id": "history-unchanged",
+      "passed": true
+    },
+    {
+      "id": "phone-background-releases-gpu",
+      "passed": true,
+      "elapsedMs": 1705,
+      "gpu": "1 MiB, P0, 17.89 W"
+    },
+    {
+      "id": "second-client-keeps-worker",
+      "passed": true,
+      "gpu": "3195008, 2600 MiB\n2604 MiB, P0, 22.34 W"
+    },
+    {
+      "id": "crashed-client-expiry",
+      "passed": true,
+      "elapsedSinceAcquireMs": 45395,
+      "gpu": "1 MiB, P0, 19.33 W"
+    },
+    {
+      "id": "phone-resume-warms-new-worker",
+      "passed": true,
+      "elapsedMs": 16927
+    },
+    {
+      "id": "gpu-idle-after-final-background",
+      "passed": true,
+      "totalVramMiB": 1,
+      "pstate": "P8",
+      "powerWatts": 4.05
+    }
+  ],
+  "sessionExpiryMs": 45000,
+  "heartbeatIntervalMs": 15000,
+  "installedApkSha256": "dc8b5ff13eab6246586981a3a695cc1b0f0713d67ac2222dcb7f8dbc96a7bf28"
+}

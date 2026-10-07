@@ -1,0 +1,82 @@
+set(GRADER_CPP "${CMAKE_CURRENT_LIST_DIR}/../../plugins/llama-cpp-capacitor/cpp")
+cmake_minimum_required(VERSION 3.22)
+project(grader_native_host LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_executable(grader-native-host
+ "${CMAKE_CURRENT_LIST_DIR}/native-host.cpp"
+ "${GRADER_CPP}/ggml.c"
+ "${GRADER_CPP}/ggml-alloc.c"
+ "${GRADER_CPP}/ggml-backend.cpp"
+ "${GRADER_CPP}/ggml-backend-reg.cpp"
+ "${GRADER_CPP}/ggml-cpu/amx/amx.cpp"
+ "${GRADER_CPP}/ggml-cpu/amx/mmq.cpp"
+ "${GRADER_CPP}/ggml-cpu/ggml-cpu.c"
+ "${GRADER_CPP}/ggml-cpu/ggml-cpu.cpp"
+ "${GRADER_CPP}/ggml-cpu/quants.c"
+ "${GRADER_CPP}/ggml-cpu/traits.cpp"
+ "${GRADER_CPP}/ggml-cpu/repack.cpp"
+ "${GRADER_CPP}/ggml-cpu/unary-ops.cpp"
+ "${GRADER_CPP}/ggml-cpu/binary-ops.cpp"
+ "${GRADER_CPP}/ggml-cpu/vec.cpp"
+ "${GRADER_CPP}/ggml-cpu/ops.cpp"
+ "${GRADER_CPP}/ggml-opt.cpp"
+ "${GRADER_CPP}/ggml-threading.cpp"
+ "${GRADER_CPP}/ggml-quants.c"
+ "${GRADER_CPP}/gguf.cpp"
+ "${GRADER_CPP}/log.cpp"
+ "${GRADER_CPP}/llama-impl.cpp"
+ "${GRADER_CPP}/chat-parser.cpp"
+ "${GRADER_CPP}/json-partial.cpp"
+ "${GRADER_CPP}/regex-partial.cpp"
+ "${GRADER_CPP}/tools/mtmd/mtmd.cpp"
+ "${GRADER_CPP}/tools/mtmd/mtmd-audio.cpp"
+ "${GRADER_CPP}/tools/mtmd/clip.cpp"
+ "${GRADER_CPP}/tools/mtmd/mtmd-helper.cpp"
+ "${GRADER_CPP}/llama-grammar.cpp"
+ "${GRADER_CPP}/llama-sampling.cpp"
+ "${GRADER_CPP}/llama-vocab.cpp"
+ "${GRADER_CPP}/llama-adapter.cpp"
+ "${GRADER_CPP}/llama-chat.cpp"
+ "${GRADER_CPP}/llama-context.cpp"
+ "${GRADER_CPP}/llama-arch.cpp"
+ "${GRADER_CPP}/llama-batch.cpp"
+ "${GRADER_CPP}/llama-cparams.cpp"
+ "${GRADER_CPP}/llama-hparams.cpp"
+ "${GRADER_CPP}/llama.cpp"
+ "${GRADER_CPP}/llama-model.cpp"
+ "${GRADER_CPP}/llama-model-loader.cpp"
+ "${GRADER_CPP}/llama-model-saver.cpp"
+ "${GRADER_CPP}/llama-kv-cache.cpp"
+ "${GRADER_CPP}/llama-kv-cache-iswa.cpp"
+ "${GRADER_CPP}/llama-memory-hybrid.cpp"
+ "${GRADER_CPP}/llama-memory-recurrent.cpp"
+ "${GRADER_CPP}/llama-mmap.cpp"
+ "${GRADER_CPP}/llama-memory.cpp"
+ "${GRADER_CPP}/llama-io.cpp"
+ "${GRADER_CPP}/llama-graph.cpp"
+ "${GRADER_CPP}/sampling.cpp"
+ "${GRADER_CPP}/unicode-data.cpp"
+ "${GRADER_CPP}/unicode.cpp"
+ "${GRADER_CPP}/common.cpp"
+ "${GRADER_CPP}/chat.cpp"
+ "${GRADER_CPP}/json-schema-to-grammar.cpp"
+ "${GRADER_CPP}/nlohmann/json.hpp"
+ "${GRADER_CPP}/nlohmann/json_fwd.hpp"
+ "${GRADER_CPP}/minja/minja.hpp"
+ "${GRADER_CPP}/minja/chat-template.hpp"
+ "${GRADER_CPP}/anyascii.c"
+ "${GRADER_CPP}/cap-llama.cpp"
+ "${GRADER_CPP}/cap-completion.cpp"
+ "${GRADER_CPP}/cap-tts.cpp"
+ "${GRADER_CPP}/ggml-cpu/arch/x86/quants.c"
+ "${GRADER_CPP}/ggml-cpu/arch/x86/repack.cpp"
+)
+target_include_directories(grader-native-host PRIVATE "${GRADER_CPP}" "${GRADER_CPP}/ggml-cpu" "${GRADER_CPP}/tools/mtmd")
+target_compile_definitions(grader-native-host PRIVATE LM_GGML_USE_CPU LM_GGML_USE_CPU_REPACK _CRT_SECURE_NO_WARNINGS NOMINMAX _USE_MATH_DEFINES)
+target_link_libraries(grader-native-host PRIVATE ws2_32 advapi32)
+
+target_compile_options(grader-native-host PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FIstdarg.h>")
+
+set_source_files_properties("${GRADER_CPP}/llama-chat.cpp" PROPERTIES COMPILE_OPTIONS "/Zc:char8_t-")
+
+target_compile_options(grader-native-host PRIVATE /arch:AVX2)

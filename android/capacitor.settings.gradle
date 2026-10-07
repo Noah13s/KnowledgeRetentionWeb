@@ -12,4 +12,4 @@ include ':capgo-capacitor-social-login'
 project(':capgo-capacitor-social-login').projectDir = new File('../node_modules/@capgo/capacitor-social-login/android')
 
 include ':llama-cpp-capacitor'
-project(':llama-cpp-capacitor').projectDir = new File('../node_modules/llama-cpp-capacitor/android')
+project(':llama-cpp-capacitor').projectDir = new File('../plugins/llama-cpp-capacitor/android')

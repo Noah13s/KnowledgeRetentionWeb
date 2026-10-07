@@ -1,0 +1,945 @@
+{
+  "generatedAt": "2026-10-01T18:21:39.435Z",
+  "scope": "Local desktop benchmarks and Android device verification; regression labels, not production accuracy",
+  "apk": {
+    "path": "android/app/build/outputs/apk/debug/app-debug.apk",
+    "bytes": 169714051,
+    "sha256": "bbaaf1c205f25d3e520c3c7b955e75b80299ddc6343f06fac35c744b740d4314"
+  },
+  "runs": {
+    "baseline-final-all": {
+      "model": "qwen3:1.7b",
+      "mode": "baseline",
+      "split": "all",
+      "n": 170,
+      "agreed": 141,
+      "falseAccepts": 27,
+      "falseRejects": 2,
+      "invalid": 0,
+      "bypasses": 44,
+      "medianMs": 84,
+      "p95Ms": 101,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 38,
+          "falseAccepts": 6,
+          "falseRejects": 2,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 90,
+          "p95Ms": 110
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 20,
+          "medianMs": 0,
+          "p95Ms": 87
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 30,
+          "falseAccepts": 10,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 11,
+          "medianMs": 83,
+          "p95Ms": 98
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 49,
+          "falseAccepts": 11,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 13,
+          "medianMs": 83,
+          "p95Ms": 101
+        }
+      },
+      "graderSha256": "15fe636fa7a9175b3aeec91708b6adc857ae056415c0b8b276c8037d6862bcad"
+    },
+    "qwen4-final-all": {
+      "model": "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "all",
+      "n": 170,
+      "agreed": 161,
+      "falseAccepts": 4,
+      "falseRejects": 5,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianMs": 1486,
+      "p95Ms": 2215,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 39,
+          "falseAccepts": 2,
+          "falseRejects": 5,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 1536,
+          "p95Ms": 2285
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 1767
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 39,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 7,
+          "medianMs": 1502,
+          "p95Ms": 2006
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 59,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 1574,
+          "p95Ms": 2331
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "qwen35-final-all": {
+      "model": "hf.co/unsloth/Qwen3.5-4B-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "all",
+      "n": 170,
+      "agreed": 158,
+      "falseAccepts": 3,
+      "falseRejects": 9,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianMs": 2330,
+      "p95Ms": 3081,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 36,
+          "falseAccepts": 3,
+          "falseRejects": 7,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 2293,
+          "p95Ms": 2755
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 2723
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 40,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 7,
+          "medianMs": 2292,
+          "p95Ms": 3081
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 58,
+          "falseAccepts": 0,
+          "falseRejects": 2,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 2565,
+          "p95Ms": 3127
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "qwen4-q8-final": {
+      "model": "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q8_0",
+      "mode": "direct",
+      "split": "all",
+      "n": 170,
+      "agreed": 159,
+      "falseAccepts": 6,
+      "falseRejects": 5,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianMs": 344,
+      "p95Ms": 435,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 39,
+          "falseAccepts": 3,
+          "falseRejects": 4,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 351,
+          "p95Ms": 443
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 23,
+          "falseAccepts": 0,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 424
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 38,
+          "falseAccepts": 2,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 7,
+          "medianMs": 358,
+          "p95Ms": 448
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 59,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 337,
+          "p95Ms": 417
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "qwen4-direct": {
+      "model": "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M",
+      "mode": "direct",
+      "split": "all",
+      "n": 170,
+      "agreed": 160,
+      "falseAccepts": 6,
+      "falseRejects": 4,
+      "invalid": 0,
+      "bypasses": 38,
+      "medianMs": 334,
+      "p95Ms": 390,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 41,
+          "falseAccepts": 2,
+          "falseRejects": 3,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 327,
+          "p95Ms": 366
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 23,
+          "falseAccepts": 0,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 356
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 38,
+          "falseAccepts": 2,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 5,
+          "medianMs": 342,
+          "p95Ms": 369
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 58,
+          "falseAccepts": 2,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 14,
+          "medianMs": 344,
+          "p95Ms": 400
+        }
+      },
+      "graderSha256": "8859974bf88262f6f4bd362e6cfb6e5cc64ad53b8f744341306ed00886fc7d0f"
+    },
+    "qwen4-rubric-all": {
+      "model": "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "all",
+      "n": 170,
+      "agreed": 156,
+      "falseAccepts": 2,
+      "falseRejects": 12,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianMs": 1885,
+      "p95Ms": 2878,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 37,
+          "falseAccepts": 1,
+          "falseRejects": 8,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 2166,
+          "p95Ms": 2969
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 23,
+          "falseAccepts": 0,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 3035
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 38,
+          "falseAccepts": 0,
+          "falseRejects": 2,
+          "invalid": 0,
+          "bypasses": 7,
+          "medianMs": 1851,
+          "p95Ms": 2698
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 58,
+          "falseAccepts": 1,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 1909,
+          "p95Ms": 2620
+        }
+      },
+      "graderSha256": "c0dc2c140da7823225928bc405967532721534b0dc99bc2a1035ff945ed6ca4a"
+    },
+    "qwen4-calibration": {
+      "model": "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "calibration",
+      "n": 8,
+      "agreed": 7,
+      "falseAccepts": 1,
+      "falseRejects": 0,
+      "invalid": 0,
+      "bypasses": 0,
+      "medianMs": 1694,
+      "p95Ms": 2114,
+      "groups": {
+        "human-preference-calibration": {
+          "n": 8,
+          "agreed": 7,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 1694,
+          "p95Ms": 2114
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "gemma4e2-development": {
+      "model": "hf.co/google/gemma-4-E2B-it-qat-q4_0-gguf:latest",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 38,
+      "falseAccepts": 6,
+      "falseRejects": 1,
+      "invalid": 0,
+      "bypasses": 5,
+      "medianMs": 841,
+      "p95Ms": 1064,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 19,
+          "falseAccepts": 5,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 1,
+          "medianMs": 867,
+          "p95Ms": 1089
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 19,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 778,
+          "p95Ms": 957
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "gemma4e4-development": {
+      "model": "hf.co/google/gemma-4-E4B-it-qat-q4_0-gguf:latest",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 43,
+      "falseAccepts": 1,
+      "falseRejects": 1,
+      "invalid": 0,
+      "bypasses": 5,
+      "medianMs": 1726,
+      "p95Ms": 2374,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 23,
+          "falseAccepts": 1,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 1,
+          "medianMs": 1756,
+          "p95Ms": 2374
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 20,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 1721,
+          "p95Ms": 2024
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "gemma4e4-final-all": {
+      "model": "hf.co/google/gemma-4-E4B-it-qat-q4_0-gguf:latest",
+      "mode": "hybrid",
+      "split": "all",
+      "n": 170,
+      "agreed": 163,
+      "falseAccepts": 3,
+      "falseRejects": 4,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianMs": 1781,
+      "p95Ms": 2341,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 42,
+          "falseAccepts": 1,
+          "falseRejects": 3,
+          "invalid": 0,
+          "bypasses": 4,
+          "medianMs": 1742,
+          "p95Ms": 2278
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 2061
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 38,
+          "falseAccepts": 1,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 7,
+          "medianMs": 1813,
+          "p95Ms": 2285
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 59,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 1970,
+          "p95Ms": 2444
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8"
+    },
+    "litert-gemma4e4-development-v2": {
+      "n": 45,
+      "agreed": 42,
+      "falseAccepts": 2,
+      "falseRejects": 1,
+      "invalid": 0,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 22,
+          "falseAccepts": 2,
+          "falseRejects": 1
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 20,
+          "falseAccepts": 0,
+          "falseRejects": 0
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8",
+      "model": "Gemma 4 E4B LiteRT-LM 2eee7ac325f20eb8c9ac1d0e972f7c84663062da",
+      "split": "development",
+      "engine": "LiteRT-LM JVM 0.17.1 CPU4 Windows; not Android phone timings"
+    },
+    "litert-gemma4e4-final-all": {
+      "n": 170,
+      "agreed": 165,
+      "falseAccepts": 4,
+      "falseRejects": 1,
+      "invalid": 0,
+      "bypasses": 41,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 43,
+          "falseAccepts": 2,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 4
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 39,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 7
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 59,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8",
+      "model": "Gemma 4 E4B LiteRT-LM 2eee7ac325f20eb8c9ac1d0e972f7c84663062da",
+      "split": "all",
+      "engine": "LiteRT-LM JVM 0.17.1 CPU4 Windows; not Android phone timings"
+    },
+    "phone-gemma4e4-all": {
+      "n": 170,
+      "agreed": 166,
+      "falseAccepts": 3,
+      "falseRejects": 1,
+      "invalid": 0,
+      "bypasses": 41,
+      "medianInferenceMs": 15656,
+      "p95InferenceMs": 19776,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 43,
+          "falseAccepts": 2,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 4
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 40,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 7
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 59,
+          "falseAccepts": 1,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15
+        }
+      },
+      "maxObservedPssKiB": 3327806,
+      "maxObservedRssKiB": 2759264,
+      "initMs": 552,
+      "graderSha256": "7ad11531fa911fd8c77b7150b984ccb218b7032fed822a3c14a9bf49c5e0e52f",
+      "model": "Gemma 4 E4B LiteRT export 2eee7ac325f20eb8c9ac1d0e972f7c84663062da",
+      "split": "all",
+      "device": "KB2003",
+      "android": "14",
+      "engine": "Android ARM64 LiteRT-LM 0.17.1 via actual Capacitor plugin and app WebView"
+    },
+    "qwen17-structured-development": {
+      "model": "qwen3:1.7b",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 32,
+      "falseAccepts": 5,
+      "falseRejects": 8,
+      "invalid": 0,
+      "bypasses": 0,
+      "medianMs": 455,
+      "p95Ms": 859,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 15,
+          "falseAccepts": 3,
+          "falseRejects": 7,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 497,
+          "p95Ms": 859
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 17,
+          "falseAccepts": 2,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 437,
+          "p95Ms": 725
+        }
+      },
+      "graderSha256": "3fdaa4777ae54a82a70cf04b94d5e0af1720612171d7c6b93bde90f7c18d3f8f"
+    },
+    "lfm-development": {
+      "model": "hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 22,
+      "falseAccepts": 23,
+      "falseRejects": 0,
+      "invalid": 0,
+      "bypasses": 0,
+      "medianMs": 265,
+      "p95Ms": 335,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 14,
+          "falseAccepts": 11,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 261,
+          "p95Ms": 370
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 8,
+          "falseAccepts": 12,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 267,
+          "p95Ms": 322
+        }
+      },
+      "graderSha256": "5fa4b965e43ad26b33ccbaf340fd8584498462db8684e1c6dde7093ae15f508d"
+    },
+    "gemma4-development": {
+      "model": "hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 36,
+      "falseAccepts": 9,
+      "falseRejects": 0,
+      "invalid": 0,
+      "bypasses": 4,
+      "medianMs": 2057,
+      "p95Ms": 2543,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 21,
+          "falseAccepts": 4,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 1,
+          "medianMs": 2157,
+          "p95Ms": 2668
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 15,
+          "falseAccepts": 5,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 3,
+          "medianMs": 2006,
+          "p95Ms": 2289
+        }
+      },
+      "graderSha256": "65933fb28b6175fda1bb9bc72cffd32a4a8f0d171edfc1af05cba7d215be9e36"
+    },
+    "gemma4-heldout": {
+      "model": "hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M",
+      "mode": "hybrid",
+      "split": "heldout",
+      "n": 65,
+      "agreed": 58,
+      "falseAccepts": 4,
+      "falseRejects": 3,
+      "invalid": 0,
+      "bypasses": 20,
+      "medianMs": 1925,
+      "p95Ms": 2390,
+      "groups": {
+        "user-override": {
+          "n": 21,
+          "agreed": 18,
+          "falseAccepts": 1,
+          "falseRejects": 2,
+          "invalid": 0,
+          "bypasses": 3,
+          "medianMs": 1997,
+          "p95Ms": 2359
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 24,
+          "falseAccepts": 0,
+          "falseRejects": 0,
+          "invalid": 0,
+          "bypasses": 15,
+          "medianMs": 0,
+          "p95Ms": 2179
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 16,
+          "falseAccepts": 3,
+          "falseRejects": 1,
+          "invalid": 0,
+          "bypasses": 2,
+          "medianMs": 2151,
+          "p95Ms": 2451
+        }
+      },
+      "graderSha256": "65933fb28b6175fda1bb9bc72cffd32a4a8f0d171edfc1af05cba7d215be9e36"
+    },
+    "deepseek8-development": {
+      "model": "deepseek-r1:8b",
+      "mode": "hybrid",
+      "split": "development",
+      "n": 45,
+      "agreed": 36,
+      "falseAccepts": 2,
+      "falseRejects": 7,
+      "invalid": 0,
+      "bypasses": 0,
+      "medianMs": 4571,
+      "p95Ms": 7592,
+      "groups": {
+        "user-override": {
+          "n": 25,
+          "agreed": 18,
+          "falseAccepts": 2,
+          "falseRejects": 5,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 4095,
+          "p95Ms": 10978
+        },
+        "authored-adversarial": {
+          "n": 20,
+          "agreed": 18,
+          "falseAccepts": 0,
+          "falseRejects": 2,
+          "invalid": 0,
+          "bypasses": 0,
+          "medianMs": 4799,
+          "p95Ms": 7037
+        }
+      },
+      "graderSha256": "f5738fecca6147dd61d1d839869a1e2e4c69f5be9a814fd8a3db0fd1fada97cb"
+    },
+    "native-qwen4-selected-avx2": {
+      "n": 22,
+      "agreed": 22,
+      "falseAccepts": 0,
+      "falseRejects": 0,
+      "invalid": 0,
+      "groups": {
+        "authored-adversarial": {
+          "n": 22,
+          "agreed": 22,
+          "falseAccepts": 0,
+          "falseRejects": 0
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8",
+      "model": "D:/LLM/blobs/sha256-3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+      "split": "native-smoke",
+      "ropeBase": "0",
+      "engine": "vendored cap-llama CPU x64; not Android JNI or phone timings"
+    },
+    "native-qwen4-old-rope-avx2": {
+      "n": 22,
+      "agreed": 22,
+      "falseAccepts": 0,
+      "falseRejects": 0,
+      "invalid": 0,
+      "groups": {
+        "authored-adversarial": {
+          "n": 22,
+          "agreed": 22,
+          "falseAccepts": 0,
+          "falseRejects": 0
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8",
+      "model": "D:/LLM/blobs/sha256-3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+      "split": "native-smoke",
+      "ropeBase": "10000",
+      "engine": "vendored cap-llama CPU x64; not Android JNI or phone timings"
+    },
+    "native-qwen4-selected-all": {
+      "n": 170,
+      "agreed": 159,
+      "falseAccepts": 5,
+      "falseRejects": 6,
+      "invalid": 0,
+      "groups": {
+        "user-override": {
+          "n": 46,
+          "agreed": 39,
+          "falseAccepts": 2,
+          "falseRejects": 5
+        },
+        "independent-history-audit": {
+          "n": 24,
+          "agreed": 23,
+          "falseAccepts": 0,
+          "falseRejects": 1
+        },
+        "authored-adversarial": {
+          "n": 40,
+          "agreed": 39,
+          "falseAccepts": 1,
+          "falseRejects": 0
+        },
+        "fresh-confirmation": {
+          "n": 60,
+          "agreed": 58,
+          "falseAccepts": 2,
+          "falseRejects": 0
+        }
+      },
+      "graderSha256": "a45bb6bb82ec38cbc043cdf7e72613d80d0f75266c29528cc4f443bcaa4bbce8",
+      "model": "D:/LLM/blobs/sha256-3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+      "split": "all",
+      "ropeBase": "0",
+      "engine": "vendored cap-llama CPU x64; not Android JNI or phone timings"
+    }
+  },
+  "litertChecks": {
+    "runtime": {
+      "passed": 4,
+      "n": 4
+    },
+    "human-preference-calibration": {
+      "passed": 7,
+      "n": 8
+    }
+  },
+  "phoneUiChecks": {
+    "checkedAt": "2026-10-01T18:20:35.748Z",
+    "checks": [
+      {
+        "id": "answer-inputs",
+        "passed": true
+      },
+      {
+        "id": "month-translation",
+        "passed": true
+      },
+      {
+        "id": "wrong-direction",
+        "passed": true
+      },
+      {
+        "id": "contradictory-direction-repeat",
+        "passed": true
+      },
+      {
+        "id": "original-November",
+        "passed": true
+      },
+      {
+        "id": "history-unchanged",
+        "passed": true
+      }
+    ],
+    "memory": {
+      "pssKiB": 3215448,
+      "rssKiB": 2550172,
+      "swapPssKiB": 760973
+    },
+    "battery": {
+      "level": 46,
+      "temperatureTenthsC": 439
+    }
+  },
+  "phoneDesktopComparison": {
+    "n": 170,
+    "sameVerdicts": 169
+  }
+}

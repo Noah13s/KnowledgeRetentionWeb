@@ -1,0 +1,66 @@
+{
+  "name": "llama-cpp-capacitor",
+  "version": "0.1.5-knowledge-retention.1",
+  "description": "Knowledge Retention Android fork of llama-cpp-capacitor with optimized ARM inference, prompt caching, and explicit CPU controls.",
+  "private": true,
+  "main": "dist/esm/index.js",
+  "type": "module",
+  "module": "dist/esm/index.js",
+  "types": "types/llama-cpp-capacitor.d.ts",
+  "unpkg": "dist/esm/index.js",
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "cpp/",
+    "dist/",
+    "FORK.md",
+    "types/"
+  ],
+  "author": "Mr. Yakub Mohammad <yakub@annadata.ai> (yakub@arusatech.com, yakub@arusallc.com)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arusatech/llama-cpp.git",
+    "directory": "local-fork"
+  },
+  "bugs": {
+    "url": "https://github.com/arusatech/llama-cpp/issues"
+  },
+  "homepage": "https://github.com/arusatech/llama-cpp#readme",
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "native",
+    "ios",
+    "android",
+    "llama",
+    "llama.cpp",
+    "ai",
+    "machine-learning",
+    "offline-ai",
+    "text-generation",
+    "multimodal",
+    "tts",
+    "text-to-speech",
+    "lora",
+    "embeddings",
+    "reranking",
+    "chat-completion",
+    "gguf",
+    "large-language-model",
+    "llm"
+  ],
+  "peerDependencies": {
+    "@capacitor/core": ">=8.0.0"
+  },
+  "prettier": "@ionic/prettier-config",
+  "swiftlint": "@ionic/swiftlint-config",
+  "eslintConfig": {
+    "extends": "@ionic/eslint-config/recommended"
+  },
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}

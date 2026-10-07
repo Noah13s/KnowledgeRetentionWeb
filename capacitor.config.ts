@@ -5,7 +5,9 @@ const config: CapacitorConfig = {
   appName: 'knowledgeretention',
   webDir: 'dist',
   plugins: {
-    CapacitorHttp: { enabled: true },
+    // Browser fetch supports cancellation when switching to offline mode.
+    // Explicit CapacitorHttp calls (Drive uploads) remain available.
+    CapacitorHttp: { enabled: false },
     SocialLogin: {
       providers: {
         google: true,

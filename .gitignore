@@ -9,8 +9,15 @@ lerna-debug.log*
 
 node_modules
 dist
+!plugins/llama-cpp-capacitor/dist/
+!plugins/llama-cpp-capacitor/dist/**
 dist-ssr
 *.local
+
+# Local deployment bundles and phone diagnostics
+/knowledge-web.tar.gz
+/knowledge-phone.png
+/knowledge-window.xml
 
 # Editor directories and files
 .vscode/*

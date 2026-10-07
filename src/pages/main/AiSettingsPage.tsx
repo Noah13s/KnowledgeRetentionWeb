@@ -1,48 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-    getLlmStatus,
-    getLlmConfig,
-    setLlmConfig,
-    resetLlmConfig,
-    downloadModel,
-    deleteModelFromDevice,
-    getDownloadProgress,
-    getLastCompletionStats,
-    judgeAnswerWithLlm,
-    preloadLocalLlm,
-    unloadLocalLlm,
-    warmupLocalLlmIfDownloaded,
+    getLlmStatus, getLlmConfig, setLlmConfig, resetLlmConfig, downloadModel,
+    deleteModelFromDevice, getDownloadProgress, getLastCompletionStats,
+    getLlmRuntime, judgeAnswerWithLlm, prepareGraderForQuestion, preloadLocalLlm,
+    unloadLocalLlm, warmupLocalLlmIfDownloaded,
+    LITERT_MODEL_URL,
 } from '../../lib/localLlm';
 import type { LlmStatus, LlmConfig, DownloadProgress, CompletionStats } from '../../lib/localLlm';
+import PageHeader from '../../components/PageHeader';
+import Icon from '../../components/Icon';
+import { showToast } from '../../lib/toast';
+import './AiSettingsPage.css';
 
 function formatBytes(bytes: number | null): string {
     if (!bytes) return '—';
     const gb = bytes / (1024 * 1024 * 1024);
-    if (gb >= 1) return `${gb.toFixed(2)} GB`;
-    const mb = bytes / (1024 * 1024);
-    return `${mb.toFixed(0)} MB`;
+    return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 }
 
 export default function AiSettingsPage() {
+    const runtime = getLlmRuntime();
     const [status, setStatus] = useState<LlmStatus>({
-        isModelOnDevice: false,
-        isLoaded: false,
-        isLoading: false,
-        modelDesc: null,
-        modelSizeBytes: null,
-        gpuEnabled: null,
-        reasonNoGPU: null,
+        runtime,
+        serviceAvailable: runtime === 'ollama' ? false : null,
+        error: null,
+        isModelOnDevice: false, isLoaded: false, isLoading: false, modelDesc: null,
+        modelSizeBytes: null, gpuEnabled: null, reasonNoGPU: null,
     });
-    const [progress, setProgress] = useState<DownloadProgress>({
-        isDownloading: false,
-        downloadedBytes: 0,
-        totalBytes: null,
-    });
+    const [progress, setProgress] = useState<DownloadProgress>({ isDownloading: false, downloadedBytes: 0, totalBytes: null });
     const [config, setConfigState] = useState<LlmConfig>(getLlmConfig());
     const [isBusy, setIsBusy] = useState(false);
-    const [readyNotification, setReadyNotification] = useState<string | null>(null);
-    const notificationTimerRef = useRef<number | null>(null);
-
     const [testQuestion, setTestQuestion] = useState('What color is the sky?');
     const [testExpected, setTestExpected] = useState('Blue');
     const [testAnswer, setTestAnswer] = useState('blue');
@@ -55,325 +42,175 @@ export default function AiSettingsPage() {
         setProgress(getDownloadProgress());
     }
 
-    function clearReadyNotification() {
-        if (notificationTimerRef.current !== null) {
-            window.clearTimeout(notificationTimerRef.current);
-            notificationTimerRef.current = null;
-        }
-        setReadyNotification(null);
-    }
-
-    function showReadyNotification(message: string) {
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            new Notification('AI model ready', { body: message });
-            return;
-        }
-
-        clearReadyNotification();
-        setReadyNotification(message);
-        notificationTimerRef.current = window.setTimeout(() => {
-            setReadyNotification(null);
-            notificationTimerRef.current = null;
-        }, 7000);
-    }
-
     useEffect(() => {
-        refresh();
-        const interval = setInterval(refresh, 500);
+        const initialRefresh = window.setTimeout(() => void refresh(), 0);
+        const interval = window.setInterval(() => void refresh(), 1000);
         return () => {
-            clearInterval(interval);
-            clearReadyNotification();
+            window.clearTimeout(initialRefresh);
+            window.clearInterval(interval);
         };
     }, []);
+
+    useEffect(() => {
+        if (!status.isLoaded || !testQuestion.trim() || !testExpected.trim()) return;
+        const timer = window.setTimeout(() => {
+            void prepareGraderForQuestion(testQuestion, testExpected);
+        }, 500);
+        return () => window.clearTimeout(timer);
+    }, [status.isLoaded, testExpected, testQuestion]);
 
     async function handleDownload() {
         setIsBusy(true);
         try {
             await downloadModel();
-            const warmed = await warmupLocalLlmIfDownloaded();
-            if (warmed) {
-                showReadyNotification('AI model is downloaded and ready to use.');
-            }
-        } catch (e) {
-            console.error('Failed to download model:', e);
-            alert('Failed to download the model. Check the console for details.');
-        } finally {
-            setIsBusy(false);
-            refresh();
-        }
+            if (await warmupLocalLlmIfDownloaded()) showToast('AI model is ready to use.');
+        } catch (error) {
+            console.error('Failed to download model:', error);
+            showToast(runtime === 'ollama' ? 'Ollama could not pull the model' : 'Model download failed', 'error');
+        } finally { setIsBusy(false); void refresh(); }
     }
 
     async function handleDeleteFromDevice() {
-        if (!window.confirm('Delete the downloaded model file from this device?')) return;
+        const confirmation = runtime === 'ollama'
+            ? `Delete ${config.ollamaModel} from Ollama on this computer?`
+            : 'Delete the downloaded model file from this device?';
+        if (!window.confirm(confirmation)) return;
         setIsBusy(true);
-        try {
-            await deleteModelFromDevice();
-        } catch (e) {
-            console.error('Failed to delete model:', e);
-        } finally {
-            setIsBusy(false);
-            refresh();
-        }
+        try { await deleteModelFromDevice(); showToast('AI model deleted'); }
+        catch (error) { console.error(error); showToast('Could not delete AI model', 'error'); }
+        finally { setIsBusy(false); void refresh(); }
     }
 
     async function handleLoad() {
         setIsBusy(true);
-        try {
-            await preloadLocalLlm();
-        } catch (e) {
-            console.error('Failed to load local AI model:', e);
-            alert('Failed to load the AI model. Check the console for details.');
-        } finally {
-            setIsBusy(false);
-            refresh();
-        }
+        try { await preloadLocalLlm(); showToast('AI grader ready'); }
+        catch (error) { console.error(error); showToast('Could not load AI model', 'error'); }
+        finally { setIsBusy(false); void refresh(); }
     }
 
     async function handleUnload() {
         setIsBusy(true);
-        try {
-            await unloadLocalLlm();
-        } catch (e) {
-            console.error('Failed to unload local AI model:', e);
-        } finally {
-            setIsBusy(false);
-            refresh();
-        }
+        try { await unloadLocalLlm(); showToast('AI model unloaded'); }
+        finally { setIsBusy(false); void refresh(); }
     }
 
     async function handleSaveConfig() {
         setIsBusy(true);
+        try { await setLlmConfig(config); showToast('Advanced AI settings saved'); }
+        finally { setIsBusy(false); void refresh(); }
+    }
+
+    async function handleModeChange(mode: LlmConfig['mode']) {
+        setIsBusy(true); setTestResult(null); setTestStats(null);
         try {
-            await setLlmConfig(config);
-        } finally {
-            setIsBusy(false);
-            refresh();
-        }
+            await setLlmConfig({ mode });
+            setConfigState(getLlmConfig());
+            await refresh();
+            showToast(mode === 'online' ? 'Online grading selected' : 'Offline grading selected');
+        } finally { setIsBusy(false); }
     }
 
     async function handleResetConfig() {
-        resetLlmConfig();
-        setConfigState(getLlmConfig());
-        refresh();
+        await resetLlmConfig(); setConfigState(getLlmConfig()); void refresh(); showToast('AI settings reset');
     }
 
     async function handleTest() {
-        setIsTesting(true);
-        setTestResult(null);
-        setTestStats(null);
+        setIsTesting(true); setTestResult(null); setTestStats(null);
         try {
-            const isCorrect = await judgeAnswerWithLlm(testQuestion, testExpected, testAnswer);
-            setTestResult(isCorrect ? 'correct' : 'wrong');
+            setTestResult(await judgeAnswerWithLlm(testQuestion, testExpected, testAnswer) ? 'correct' : 'wrong');
             setTestStats(getLastCompletionStats());
-        } catch (e) {
-            console.error('Test grading failed:', e);
-            setTestResult('error');
-        } finally {
-            setIsTesting(false);
-        }
+        } catch (error) { console.error(error); setTestResult('error'); }
+        finally { setIsTesting(false); }
     }
 
-    const downloadPercent =
-        progress.totalBytes && progress.totalBytes > 0
-            ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100))
-            : null;
+    const downloadPercent = progress.totalBytes && progress.totalBytes > 0
+        ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100)) : null;
+    const statusText = status.isLoading
+        ? 'Loading model…'
+        : status.isLoaded
+            ? 'Ready to grade'
+            : status.runtime === 'server'
+                ? status.serviceAvailable ? 'Server grader starting…' : 'Server unavailable'
+            : status.runtime === 'ollama' && status.serviceAvailable === false
+                ? 'Ollama not reachable'
+                : status.isModelOnDevice
+                    ? status.runtime === 'ollama' ? 'Installed in Ollama' : 'Downloaded, not loaded'
+                    : status.runtime === 'ollama' ? 'Model not installed in Ollama' : 'Model not downloaded';
+    const origin = window.location.origin;
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: "15px", padding: "15px", color: "white", overflowY: "auto" }}>
-            <h2 style={{ margin: 0 }}>AI Grader</h2>
-        {readyNotification && (
-            <div
-                style={{
-                    background: '#2ecc71',
-                    color: 'white',
-                    padding: '10px 12px',
-                    borderRadius: '6px',
-                    marginTop: '10px',
-                    textAlign: 'center',
-                }}
-            >
-                {readyNotification}
-            </div>
-        )}
-        <p style={{ fontSize: "13px", opacity: 0.7, margin: 0 }}>
-            A small language model runs fully on this device to grade free-text quiz answers,
-            allowing for typos and rewording instead of requiring an exact match. The model file
-            is not bundled with the app — download it below the first time you use this device.
-        </p>
-
-            <div style={{ border: "1px solid #444", borderRadius: "8px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <h3 style={{ margin: 0, fontSize: "14px" }}>Model file</h3>
-                <div style={{ fontSize: "13px" }}>
-                    On device:{' '}
-                    <span style={{ color: status.isModelOnDevice ? "#2ecc71" : "#e74c3c" }}>
-                        {status.isModelOnDevice ? 'Yes' : 'No'}
-                    </span>
-                </div>
-                {progress.isDownloading && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                        <div style={{ height: "8px", borderRadius: "4px", background: "#444", overflow: "hidden" }}>
-                            <div
-                                style={{
-                                    height: "100%",
-                                    width: downloadPercent !== null ? `${downloadPercent}%` : "100%",
-                                    background: "#3498db",
-                                    transition: "width 0.2s",
-                                }}
-                            />
+        <div className="screen settings-screen">
+            <PageHeader title="Settings" subtitle="Online and offline AI grading" />
+            <div className="screen-scroll settings-scroll stack">
+                <section className="card-panel settings-section ai-status-card">
+                    <div className="settings-section-heading"><div className="settings-section-icon"><Icon name="brain" /></div><div><h2 className="section-title">AI answer grading</h2><p className="section-copy">{runtime === 'server' ? 'Gemma 4 E4B runs on your private server. Only the submitted quiz and grading examples are sent.' : runtime === 'ollama' ? 'Offline grading uses Ollama on this computer.' : 'Gemma 4 E4B runs on this phone. No connection to your server is made.'}</p></div></div>
+                    <label>Grading mode<select aria-label="Grading mode" value={getLlmConfig().mode} disabled={isBusy || isTesting || progress.isDownloading} onChange={event => void handleModeChange(event.target.value as LlmConfig['mode'])}>
+                        <option value="offline">Offline · on this device</option><option value="online">Online · private server</option>
+                    </select></label>
+                    {runtime === 'server' && <div className="stack">
+                        <label>Server address<input type="url" autoCapitalize="none" value={config.serverUrl} onChange={event => setConfigState(prev => ({ ...prev, serverUrl: event.target.value }))} /></label>
+                        <label>Server access key<input type="password" autoCapitalize="none" autoComplete="off" spellCheck={false} value={config.serverToken} onChange={event => setConfigState(prev => ({ ...prev, serverToken: event.target.value }))} /></label>
+                        <button onClick={handleSaveConfig} disabled={isBusy || isTesting}>Save server connection</button>
+                        <small className="muted-help">If the server cannot be reached, grading stops. Choose offline mode to grade locally.</small>
+                    </div>}
+                    {runtime === 'native' && !status.isModelOnDevice && /Qwen3-4B-Instruct-2507-Q4_K_M\.gguf/i.test(config.modelUrl) && <p className="section-copy">Download the recommended model once (2.5 GB). After setup, answer grading works fully offline.</p>}
+                    {runtime === 'native' && !status.isModelOnDevice && config.modelUrl === LITERT_MODEL_URL && <p className="section-copy">Download the recommended Gemma 4 E4B model once (3.66 GB). After setup, answer grading works fully offline.</p>}
+                    <div className={`status-pill ${status.isLoaded ? 'success' : status.isLoading ? 'warning' : status.serviceAvailable === false ? 'error' : 'muted'}`}>{statusText}</div>
+                    {runtime === 'server' && status.error && <p role="status" className="section-copy">{status.error}</p>}
+                    {runtime === 'ollama' && status.serviceAvailable === false && (
+                        <div className="ollama-help" role="status">
+                            <strong>Connect this site to Ollama</strong>
+                            <span>Install and start Ollama, then allow this exact web origin and restart Ollama:</span>
+                            <code>OLLAMA_ORIGINS={origin}</code>
+                            <small>{status.error ?? `Expected Ollama at ${config.ollamaEndpoint}.`}</small>
                         </div>
-                        <div style={{ fontSize: "12px", opacity: 0.8 }}>
-                            {formatBytes(progress.downloadedBytes)}
-                            {progress.totalBytes ? ` / ${formatBytes(progress.totalBytes)} (${downloadPercent}%)` : ''}
-                        </div>
-                    </div>
-                )}
-                <div style={{ display: "flex", gap: "10px" }}>
-                    <button onClick={handleDownload} disabled={isBusy || progress.isDownloading || status.isModelOnDevice}>
-                        {progress.isDownloading ? 'Downloading…' : status.isModelOnDevice ? 'Downloaded' : 'Download model'}
-                    </button>
-                    <button onClick={handleDeleteFromDevice} disabled={isBusy || !status.isModelOnDevice}>
-                        Delete from device
-                    </button>
-                </div>
-            </div>
-
-            <div style={{ border: "1px solid #444", borderRadius: "8px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <h3 style={{ margin: 0, fontSize: "14px" }}>Status</h3>
-                <div style={{ fontSize: "13px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <div>
-                        State:{' '}
-                        <span style={{ color: status.isLoaded ? "#2ecc71" : status.isLoading ? "#f39c12" : "#e74c3c" }}>
-                            {status.isLoading ? 'Loading…' : status.isLoaded ? 'Loaded' : 'Not loaded'}
-                        </span>
-                    </div>
-                    {status.isLoaded && (
-                        <>
-                            <div>Model: {status.modelDesc ?? '—'}</div>
-                            <div>Size: {formatBytes(status.modelSizeBytes)}</div>
-                            <div>
-                                GPU acceleration: {status.gpuEnabled ? 'Enabled' : 'Disabled'}
-                                {!status.gpuEnabled && status.reasonNoGPU ? ` (${status.reasonNoGPU})` : ''}
-                            </div>
-                        </>
                     )}
-                </div>
-                <div style={{ display: "flex", gap: "10px", marginTop: "5px" }}>
-                    <button onClick={handleLoad} disabled={isBusy || status.isLoaded || status.isLoading || !status.isModelOnDevice}>
-                        {status.isLoading ? 'Loading…' : 'Load model'}
-                    </button>
-                    <button onClick={handleUnload} disabled={isBusy || !status.isLoaded}>
-                        Unload model
-                    </button>
-                </div>
-                {!status.isModelOnDevice && (
-                    <div style={{ fontSize: "12px", opacity: 0.6 }}>Download the model above before loading it.</div>
-                )}
-            </div>
+                    {progress.isDownloading && <div className="download-progress"><div className="download-progress__track"><div style={{ width: downloadPercent !== null ? `${downloadPercent}%` : '100%' }} /></div><small>{formatBytes(progress.downloadedBytes)}{progress.totalBytes ? ` / ${formatBytes(progress.totalBytes)} (${downloadPercent}%)` : ''}</small></div>}
+                    {runtime !== 'server' && <div className="inline-actions">
+                        <button className="button-primary" onClick={handleDownload} disabled={isBusy || progress.isDownloading || status.isModelOnDevice || status.serviceAvailable === false}>{progress.isDownloading ? runtime === 'ollama' ? 'Pulling…' : 'Downloading…' : status.isModelOnDevice ? runtime === 'ollama' ? 'Installed' : 'Downloaded' : runtime === 'ollama' ? 'Pull model' : 'Download model'}</button>
+                        <button onClick={handleLoad} disabled={isBusy || status.isLoaded || status.isLoading || !status.isModelOnDevice}>{status.isLoading ? 'Loading…' : 'Load'}</button>
+                        <button onClick={handleUnload} disabled={isBusy || !status.isLoaded}>Unload</button>
+                        <button className="button-danger" onClick={handleDeleteFromDevice} disabled={isBusy || !status.isModelOnDevice}>Delete</button>
+                    </div>}
+                    {runtime === 'server' && status.isLoaded && <div className="model-meta">{status.modelDesc} · server model ready</div>}
+                    {status.isModelOnDevice && <div className="model-meta">{status.modelDesc ?? 'Local model'} · {formatBytes(status.modelSizeBytes)}{runtime === 'ollama' ? ' · acceleration managed by Ollama' : ` · GPU ${status.gpuEnabled ? 'on' : 'off'}`}</div>}
+                </section>
 
-            <div style={{ border: "1px solid #444", borderRadius: "8px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <h3 style={{ margin: 0, fontSize: "14px" }}>Configuration</h3>
+                <section className="card-panel settings-section grader-test-card">
+                    <h2 className="section-title">Test the grader</h2><p className="section-copy">Check how the model judges an answer.</p>
+                    <label>Question<input value={testQuestion} onChange={(e) => setTestQuestion(e.target.value)} /></label>
+                    <div className="settings-field-grid"><label>Expected answer<input autoCapitalize="none" value={testExpected} onChange={(e) => setTestExpected(e.target.value)} /></label><label>Test answer<input autoCapitalize="none" value={testAnswer} onChange={(e) => setTestAnswer(e.target.value)} /></label></div>
+                    <button className="button-primary" onClick={handleTest} disabled={isTesting || !status.isLoaded}>{isTesting ? 'Grading…' : 'Run test'}</button>
+                    {!status.isLoaded && <small className="muted-help">Load the model before testing.</small>}
+                    {testResult && <div className={`grader-result ${testResult}`}>{testResult === 'correct' ? 'Correct' : testResult === 'wrong' ? 'Wrong' : 'Grading failed'}</div>}
+                    {testStats && <small className="muted-help">{testStats.tokensPredicted !== null ? `${testStats.tokensPredicted} output tokens in ` : ''}{testStats.elapsedMs.toFixed(0)} ms total, including prompt processing</small>}
+                    {testStats?.reason && <p className="section-copy">{testStats.reason}</p>}
+                </section>
 
-                <label style={{ fontSize: "12px", opacity: 0.7 }}>Model URL</label>
-                <input
-                    value={config.modelUrl}
-                    onChange={(e) => setConfigState((prev) => ({ ...prev, modelUrl: e.target.value }))}
-                />
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                    <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: "12px", opacity: 0.7 }}>Context size (n_ctx)</label>
-                        <input
-                            type="number"
-                            value={config.n_ctx}
-                            onChange={(e) => setConfigState((prev) => ({ ...prev, n_ctx: Number(e.target.value) }))}
-                            style={{ width: "100%" }}
-                        />
+                {runtime !== 'server' && <details className="disclosure">
+                    <summary>Advanced AI settings</summary>
+                    <div className="disclosure__content stack advanced-settings">
+                        {runtime === 'ollama' ? (
+                            <div className="settings-field-grid">
+                                <label>Ollama endpoint<input value={config.ollamaEndpoint} onChange={(e) => setConfigState((prev) => ({ ...prev, ollamaEndpoint: e.target.value }))} /></label>
+                                <label>Ollama model<input value={config.ollamaModel} onChange={(e) => setConfigState((prev) => ({ ...prev, ollamaModel: e.target.value }))} /></label>
+                            </div>
+                        ) : (
+                            <label>Model URL<input value={config.modelUrl} onChange={(e) => setConfigState((prev) => ({ ...prev, modelUrl: e.target.value }))} /></label>
+                        )}
+                        <div className="settings-field-grid">
+                            <label>Context size<input type="number" value={config.n_ctx} onChange={(e) => setConfigState((prev) => ({ ...prev, n_ctx: Number(e.target.value) }))} /></label>
+                            <label>Threads<input type="number" value={config.n_threads} onChange={(e) => setConfigState((prev) => ({ ...prev, n_threads: Number(e.target.value) }))} /></label>
+                            {runtime === 'native' && !/\.litertlm(?:\?|$)/i.test(config.modelUrl) && <label>GPU layers<input type="number" value={config.n_gpu_layers} onChange={(e) => setConfigState((prev) => ({ ...prev, n_gpu_layers: Number(e.target.value) }))} /></label>}
+                        </div>
+                        <p className="section-copy">Changing the endpoint, model, context, threads, or GPU layers unloads the current model when applicable.</p>
+                        {!(runtime === 'native' && /\.litertlm(?:\?|$)/i.test(config.modelUrl)) && <label>Model chat format<select value={config.graderTemplate} onChange={(e) => setConfigState(prev => ({ ...prev, graderTemplate: e.target.value as LlmConfig['graderTemplate'] }))}>
+                            <option value="auto">Detect from model name</option><option value="qwen3-instruct">Qwen3 Instruct 2507</option><option value="qwen3">Qwen3</option><option value="gemma3">Gemma 3</option><option value="lfm2">LFM2</option><option value="deepseek">DeepSeek R1</option>
+                        </select></label>}
+                        <small className="muted-help">The quiz grader uses deterministic sampling and a fixed output budget for consistent results.</small>
+                        <div className="inline-actions"><button className="button-primary" onClick={handleSaveConfig} disabled={isBusy}>Save</button><button className="button-secondary" onClick={handleResetConfig} disabled={isBusy}>Reset defaults</button></div>
                     </div>
-                    <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: "12px", opacity: 0.7 }}>Threads</label>
-                        <input
-                            type="number"
-                            value={config.n_threads}
-                            onChange={(e) => setConfigState((prev) => ({ ...prev, n_threads: Number(e.target.value) }))}
-                            style={{ width: "100%" }}
-                        />
-                    </div>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                    <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: "12px", opacity: 0.7 }}>GPU layers</label>
-                        <input
-                            type="number"
-                            value={config.n_gpu_layers}
-                            onChange={(e) => setConfigState((prev) => ({ ...prev, n_gpu_layers: Number(e.target.value) }))}
-                            style={{ width: "100%" }}
-                        />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: "12px", opacity: 0.7 }}>Temperature</label>
-                        <input
-                            type="number"
-                            step="0.1"
-                            value={config.temperature}
-                            onChange={(e) => setConfigState((prev) => ({ ...prev, temperature: Number(e.target.value) }))}
-                            style={{ width: "100%" }}
-                        />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: "12px", opacity: 0.7 }}>Max tokens (n_predict)</label>
-                        <input
-                            type="number"
-                            value={config.n_predict}
-                            onChange={(e) => setConfigState((prev) => ({ ...prev, n_predict: Number(e.target.value) }))}
-                            style={{ width: "100%" }}
-                        />
-                    </div>
-                </div>
-
-                <div style={{ fontSize: "11px", opacity: 0.6 }}>
-                    Changing the model URL, context size, thread count, or GPU layers unloads the
-                    current model — you'll need to press "Load model" again afterwards.
-                </div>
-
-                <div style={{ display: "flex", gap: "10px", marginTop: "5px" }}>
-                    <button onClick={handleSaveConfig} disabled={isBusy}>Save settings</button>
-                    <button onClick={handleResetConfig} disabled={isBusy}>Reset to defaults</button>
-                </div>
-            </div>
-
-            <div style={{ border: "1px solid #444", borderRadius: "8px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <h3 style={{ margin: 0, fontSize: "14px" }}>Test the grader</h3>
-                <label style={{ fontSize: "12px", opacity: 0.7 }}>Question</label>
-                <input value={testQuestion} onChange={(e) => setTestQuestion(e.target.value)} />
-                <label style={{ fontSize: "12px", opacity: 0.7 }}>Expected answer</label>
-                <input value={testExpected} onChange={(e) => setTestExpected(e.target.value)} />
-                <label style={{ fontSize: "12px", opacity: 0.7 }}>Test answer</label>
-                <input value={testAnswer} onChange={(e) => setTestAnswer(e.target.value)} />
-                <button onClick={handleTest} disabled={isTesting || !status.isLoaded} style={{ marginTop: "5px" }}>
-                    {isTesting ? 'Grading…' : 'Run test'}
-                </button>
-                {!status.isLoaded && (
-                    <div style={{ fontSize: "12px", opacity: 0.6 }}>Load the model above before testing.</div>
-                )}
-                {testResult && (
-                    <div
-                        style={{
-                            fontWeight: "bold",
-                            color: testResult === 'correct' ? "#2ecc71" : testResult === 'wrong' ? "#e74c3c" : "#f39c12",
-                        }}
-                    >
-                        {testResult === 'correct' && 'Graded: Correct'}
-                        {testResult === 'wrong' && 'Graded: Wrong'}
-                        {testResult === 'error' && 'Grading failed — check console'}
-                    </div>
-                )}
-                {testStats && (
-                    <div style={{ fontSize: "12px", opacity: 0.8 }}>
-                        {testStats.tokensPredicted} tokens in {testStats.elapsedMs.toFixed(0)} ms
-                        {' '}({testStats.tokensPerSecond.toFixed(1)} tok/s)
-                    </div>
-                )}
+                </details>}
             </div>
         </div>
     );

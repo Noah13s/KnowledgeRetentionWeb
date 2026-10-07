@@ -1,6 +1,6 @@
 ﻿# Knowledge Retention
 
-A Capacitor-enabled React application for managing quiz categories, image libraries, and an on-device AI grading workflow.
+A Capacitor-enabled React application for managing quiz categories, image libraries, and online or on-device AI grading.
 
 ## Overview
 
@@ -8,12 +8,13 @@ This project is built with:
 - React 19 + TypeScript
 - Vite 8
 - Capacitor 8 for native Android integration
-- llama-cpp-capacitor for local LLM inference
+- LiteRT-LM for offline Gemma model inference
+- llama-cpp-capacitor for custom GGUF models
 - @capacitor/filesystem for managing external storage
 - @capgo/capacitor-social-login for Google Drive backup/import
 
 The app includes:
-- AI Grader: download a local model, load it on device, and grade free-text quiz answers.
+- AI Grader: select private-server grading online or local model inference offline. Both use the selected Gemma 4 E4B model.
 - Image Library: browse external image folders, import photos, create folders, rename/delete assets, and export/import data.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.
 
@@ -58,12 +59,17 @@ npx cap run android
 - `src/pages/main/AiSettingsPage.tsx` - local model download, load/unload, and grading UI
 - `src/pages/main/ImageLibrary.tsx` - external image browsing, import, and Google Drive backup
 - `src/pages/main/CategoryEditor.tsx` - category and quiz management UI
-- `src/lib/localLlm.ts` - local LLM integration with llama-cpp-capacitor
+- `src/lib/localLlm.ts` - persistent grading modes, authenticated server requests, model downloads, and serialized native inference
+- `android/app/src/main/java/com/knowledgeretention/app/OfflineGraderEngine.java` - offline LiteRT-LM adapter, also used in the desktop SDK benchmark
+- `docs/grader-investigation-2026-10-01.md` - grading investigation, model comparisons, and benchmark limitations
+- `docs/grader-speed-2026-10-01.md` - OnePlus GPU/CPU measurements and background grading preparation
+- `docs/grading-modes-2026-10-03.md` - online/offline setup, server deployment, measured response times, and phone verification
+- `docs/gpu-lifetime-2026-10-03.md` - foreground sessions, GPU release, and shared server verification
 - `capacitor.config.ts` - Capacitor application configuration
 
 ## Notes
 
-- The local model is not bundled with the app. Download it from the AI settings page before grading quizzes.
+- Select the grading mode in Settings. Offline mode requires a downloaded device model; online mode requires your private server access key. The key is provisioned on the connected phone and is never bundled into the APK or website.
 - Google Drive backup requires signing in with the configured Google OAuth client.
 - External files are stored using Capacitor's `Filesystem` API under the device's external storage directory.
 
@@ -97,5 +103,3 @@ Please follow existing code style and add tests for significant changes when pos
 
 - Author: Noah (Noah13s)
 - Repository: https://github.com/Noah13s/KnowledgeRetentionWeb
-
-
