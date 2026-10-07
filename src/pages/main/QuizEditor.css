@@ -8,6 +8,14 @@
 .quiz-editor-field > h3 { margin: 0 0 2px !important; }
 .quiz-editor-question textarea { width: 100%; min-height: 130px; }
 .quiz-editor-media { gap: 10px; }
+.quiz-editor-media label { font-size: 13px; font-weight: 650; }
+.quiz-image-setup-help { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 0; }
+.quiz-editor-saved-image { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.quiz-editor-saved-image > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; }
+.quiz-editor-saved-image .quiz-editor-image-picker { width: 100px !important; height: 110px !important; flex: 0 0 100px; padding: 0; overflow: hidden; display: grid; place-items: center; }
+.quiz-editor-saved-image .quiz-editor-image-picker img { width: 100%; height: 100%; object-fit: contain; }
+.quiz-editor-saved-image button { padding: 6px 9px; font-size: 12px; }
+.quiz-editor-image-answer { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 .quiz-editor-image-picker, .quiz-editor-answer-image { border-color: var(--border) !important; border-radius: 12px; background: var(--surface-soft); }
 .quiz-editor-search-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .quiz-editor-search-field small { color: var(--muted) !important; line-height: 1.4; }
@@ -54,7 +62,7 @@
     .quiz-editor-field { padding: 16px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); }
     .quiz-editor-question, .quiz-editor-media, .quiz-editor-answers, .quiz-editor-answer-controls { grid-column: 1 / -1; }
     .quiz-editor-question textarea { height: 150px !important; background: var(--surface-soft) !important; }
-    .quiz-editor-media { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: center; }
+    .quiz-editor-media { display: flex; flex-direction: column; align-items: stretch; }
     .quiz-editor-image-picker { width: 280px !important; height: 190px !important; }
     .quiz-editor-input-answer { display: grid; grid-template-columns: minmax(0, 1fr); }
     .quiz-editor-answer-row { padding: 10px 12px; }

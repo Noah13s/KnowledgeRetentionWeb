@@ -1,12 +1,10 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { judgeAnswerWithLlm, prepareGraderForQuestion, getLlmRuntime } from '../../lib/localLlm';
 import { recordQuizCompleted } from '../../lib/quizReminders';
 import type { Quiz } from './types';
 import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
-import StoredImage from '../../components/StoredImage';
-import { searchImages } from '../../lib/imageSearch';
-import type { ImageSearchResult } from '../../lib/imageSearch';
+import QuizImage from '../../components/QuizImage';
 import {
     getRememberedGrade,
     getQuizGradingExamples,
@@ -23,6 +21,7 @@ interface QuizAnswer {
     text: string;
     image: string;
     correct: boolean;
+    webSearch?: string;
 }
 
 interface QuizPlayerProps {
@@ -37,28 +36,8 @@ function normalizeAnswers(raw: unknown): QuizAnswer[] {
         if (typeof a === 'string') return { text: a, image: '', correct: false };
         if (!a || typeof a !== 'object') return { text: '', image: '', correct: false };
         const answer = a as Partial<QuizAnswer>;
-        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct };
+        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct, webSearch: answer.webSearch ?? '' };
     });
-}
-
-// Per-image swipe-browse state, purely for viewing extra reference pictures.
-// index -1 means "showing the quiz's actual image"; index 0..N-1 means
-// "showing candidates[index]" (a DuckDuckGo result, shown as a clue, never saved).
-interface ImageBrowseState {
-    candidates: ImageSearchResult[];
-    index: number;
-    loading: boolean;
-    error: string | null;
-}
-
-const EMPTY_BROWSE_STATE: ImageBrowseState = { candidates: [], index: -1, loading: false, error: null };
-const SWIPE_THRESHOLD_PX = 40;
-
-// Target of an image slot: the question image, or one answer's image by index.
-type ImageTarget = 'question' | number;
-
-function targetKey(target: ImageTarget): string {
-    return target === 'question' ? 'question' : `answer-${target}`;
 }
 
 function waitForUiPaint(): Promise<void> {
@@ -79,15 +58,14 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
     const [showingAnswer, setShowingAnswer] = useState(false);
     const [revealedCorrectIndex, setRevealedCorrectIndex] = useState<number | null>(null);
 
-    const [imageBrowse, setImageBrowse] = useState<Record<string, ImageBrowseState>>({});
-    const dragStartXRef = useRef<number | null>(null);
+    const [imageAvailability, setImageAvailability] = useState({ index: -1, ready: false });
+    const onImageAvailability = useCallback((ready: boolean) => setImageAvailability({ index: currentIndex, ready }), [currentIndex]);
     const recordedQuizIndexesRef = useRef<Set<number>>(new Set());
     const slowFeedbackTimerRef = useRef<number | null>(null);
     const currentAttemptIdRef = useRef<string | null>(null);
 
     const currentQuiz = quizzes[currentIndex];
     const answers = normalizeAnswers(currentQuiz?.answers ?? []);
-    const searchQuery = currentQuiz?.webSearch?.trim() ?? '';
     const answerInputKind = inferAnswerInputKind(currentQuiz?.inputAnswer);
 
     useEffect(() => {
@@ -112,6 +90,8 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
 
     function isConfirmEnabled() {
         if (!currentQuiz) return false;
+        if (currentQuiz.questionType === 'Question + Image' && currentQuiz.questionImageMode === 'random' &&
+            (imageAvailability.index !== currentIndex || !imageAvailability.ready)) return false;
         if (currentQuiz.answerType === 'Input') {
             return inputValue.trim() !== '';
         }
@@ -220,108 +200,9 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
             setIsFinished(true);
             playSound('complete');
         } else {
-            setImageBrowse({});
             setCurrentIndex((prev) => prev + 1);
             resetForNextQuestion();
         }
-    }
-
-    function getBrowseState(key: string): ImageBrowseState {
-        return imageBrowse[key] ?? EMPTY_BROWSE_STATE;
-    }
-
-    function updateBrowseState(key: string, updater: (prev: ImageBrowseState) => ImageBrowseState) {
-        setImageBrowse((prevMap) => ({
-            ...prevMap,
-            [key]: updater(prevMap[key] ?? EMPTY_BROWSE_STATE),
-        }));
-    }
-
-    async function handleSwipe(key: string, direction: 'next' | 'prev') {
-        if (!searchQuery) return;
-        const current = getBrowseState(key);
-        if (current.loading) return;
-
-        if (current.candidates.length === 0) {
-            updateBrowseState(key, (prev) => ({ ...prev, loading: true, error: null }));
-            try {
-                const results = await searchImages(searchQuery);
-                updateBrowseState(key, (prev) => ({
-                    ...prev,
-                    candidates: results,
-                    index: results.length > 0 ? 0 : -1,
-                    loading: false,
-                    error: results.length === 0 ? 'No extra pictures found.' : null,
-                }));
-            } catch (e) {
-                console.error('Image search failed:', e);
-                updateBrowseState(key, (prev) => ({ ...prev, loading: false, error: 'Search failed. Check your connection.' }));
-            }
-            return;
-        }
-
-        updateBrowseState(key, (prev) => {
-            let newIndex = prev.index + (direction === 'next' ? 1 : -1);
-            if (newIndex < -1) newIndex = prev.candidates.length - 1;
-            if (newIndex > prev.candidates.length - 1) newIndex = -1;
-            return { ...prev, index: newIndex };
-        });
-    }
-
-    function getEventX(e: React.TouchEvent | React.MouseEvent): number {
-        if ('changedTouches' in e && e.changedTouches.length > 0) {
-            return e.changedTouches[0].clientX;
-        }
-        return (e as React.MouseEvent).clientX;
-    }
-
-    function handleDragStart(e: React.TouchEvent | React.MouseEvent) {
-        if (!searchQuery) return;
-        dragStartXRef.current = getEventX(e);
-    }
-
-    function handleDragEnd(e: React.TouchEvent | React.MouseEvent, key: string) {
-        if (!searchQuery || dragStartXRef.current === null) return;
-        const delta = getEventX(e) - dragStartXRef.current;
-        dragStartXRef.current = null;
-        if (Math.abs(delta) < SWIPE_THRESHOLD_PX) return;
-        void handleSwipe(key, delta < 0 ? 'next' : 'prev');
-    }
-
-    function renderImageOverlay(target: ImageTarget) {
-        const key = targetKey(target);
-        const state = getBrowseState(key);
-        const browsingCandidate = state.index !== -1 && state.candidates[state.index];
-
-        return (
-            <>
-                {state.loading && <div style={overlayCenterStyle}>Searching…</div>}
-                {!state.loading && state.error && <div style={overlayCenterStyle}>{state.error}</div>}
-                {browsingCandidate && !state.loading && (
-                    <div style={{ position: "absolute", bottom: "4px", left: 0, right: 0, textAlign: "center" }}>
-                        <span style={{ fontSize: "11px", color: "white", background: "rgba(0,0,0,0.6)", padding: "2px 6px", borderRadius: "4px" }}>
-                            Extra picture {state.index + 1} / {state.candidates.length}
-                        </span>
-                    </div>
-                )}
-                {searchQuery && !state.loading && !browsingCandidate && !state.error && (
-                    <div style={{ position: "absolute", bottom: "4px", left: 0, right: 0, textAlign: "center", fontSize: "11px", color: "rgba(255,255,255,0.7)" }}>
-                        ↔ Swipe to see more pictures
-                    </div>
-                )}
-            </>
-        );
-    }
-
-    // Shows full-resolution candidate images (rather than thumbnails), since the
-    // point here is spotting details/angles, not a fast picker — worth the extra load time.
-    function getDisplayedSrc(target: ImageTarget, originalPath: string): string {
-        const key = targetKey(target);
-        const state = getBrowseState(key);
-        if (state.index !== -1 && state.candidates[state.index]) {
-            return state.candidates[state.index].image;
-        }
-        return originalPath;
     }
 
     if (quizzes.length === 0) {
@@ -361,10 +242,10 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
             {currentQuiz.questionType === 'Question + Image' && (
                 <div className="quiz-question-image-wrap">
                     <div className="quiz-question-image">
-                        <div style={{width:'100%',height:'100%'}} onTouchStart={handleDragStart} onTouchEnd={event => handleDragEnd(event, targetKey('question'))} onMouseDown={handleDragStart} onMouseUp={event => handleDragEnd(event,targetKey('question'))}>
-                            <StoredImage path={getDisplayedSrc('question',currentQuiz.questionImage)} externalBasePath={externalBasePath} fallbackName={currentQuiz.quizName} alt="Question image" style={{width:'100%',height:'100%',objectFit:'contain'}} />
-                            {renderImageOverlay('question')}
-                        </div>
+                        <QuizImage key={`${currentIndex}-question`} savedImage={currentQuiz.questionImage}
+                            query={currentQuiz.webSearch} mode={currentQuiz.questionImageMode} pool={currentQuiz.webImagePool}
+                            externalBasePath={externalBasePath} fallbackName={currentQuiz.quizName} alt="Question image"
+                            revealDetails={showResult} onAvailabilityChange={onImageAvailability} />
                     </div>
                 </div>
             )}
@@ -410,10 +291,9 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
                                     key={index}
                                 >
                                     <div className="quiz-image-answer__visual">
-                                        <div style={{width:'100%',height:'100%'}} onClick={() => setSelectedAnswerIndex(index)} onTouchStart={handleDragStart} onTouchEnd={event => handleDragEnd(event,targetKey(index))} onMouseDown={handleDragStart} onMouseUp={event => handleDragEnd(event,targetKey(index))}>
-                                            <StoredImage path={getDisplayedSrc(index,answer.image)} externalBasePath={externalBasePath} fallbackName={answer.text} alt={answer.text} style={{width:'100%',height:'100%',objectFit:'contain'}} />
-                                            {renderImageOverlay(index)}
-                                        </div>
+                                        <QuizImage key={`${currentIndex}-answer-${index}`} savedImage={answer.image} query={answer.webSearch}
+                                            externalBasePath={externalBasePath} fallbackName={answer.text} alt={`Answer image ${index + 1}`}
+                                            revealDetails={showResult} onSelect={() => setSelectedAnswerIndex(index)} />
                                     </div>
                                     {answer.text && <div className="quiz-image-answer__label">{answer.text}</div>}
                                 </div>
@@ -491,16 +371,3 @@ export default function QuizPlayer({ quizzes, externalBasePath, onExit }: QuizPl
         </div>
     );
 }
-
-const overlayCenterStyle: React.CSSProperties = {
-    position: "absolute",
-    inset: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    background: "rgba(0,0,0,0.5)",
-    color: "white",
-    fontSize: "12px",
-    textAlign: "center",
-    padding: "10px",
-};

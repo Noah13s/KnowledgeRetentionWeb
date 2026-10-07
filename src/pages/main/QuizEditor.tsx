@@ -5,12 +5,15 @@ import { getQuizCategoryOptions, resolveQuizCategory, quizCategoryChanged } from
 import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
 import StoredImage from '../../components/StoredImage';
+import WebImageSetup from '../../components/WebImageSetup';
+import { normalizeImageResults } from '../../lib/imageSearch';
 import './QuizEditor.css';
 
 interface QuizAnswer {
     text: string;
     image: string;
     correct: boolean;
+    webSearch?: string;
 }
 
 interface QuizEditorProps {
@@ -32,7 +35,7 @@ function normalizeAnswers(raw: unknown): QuizAnswer[] {
         if (typeof a === 'string') return { text: a, image: '', correct: false };
         if (!a || typeof a !== 'object') return { text: '', image: '', correct: false };
         const answer = a as Partial<QuizAnswer>;
-        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct };
+        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct, webSearch: answer.webSearch ?? '' };
     });
 }
 
@@ -45,6 +48,8 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
     const [question, setQuestion] = useState(initialQuiz?.question ?? '');
     const [questionImage, setQuestionImage] = useState(initialQuiz?.questionImage ?? '');
     const [webSearch, setWebSearch] = useState(initialQuiz?.webSearch ?? '');
+    const [imageMode, setImageMode] = useState<'saved' | 'random'>(initialQuiz?.questionImageMode ?? 'saved');
+    const [imagePool, setImagePool] = useState(() => normalizeImageResults(initialQuiz?.webImagePool));
     const [answerType, setAnswerType] = useState(initialQuiz?.answerType ?? ANSWER_TYPES[0]);
     const [inputAnswer, setInputAnswer] = useState(initialQuiz?.inputAnswer ?? '');
     const [answers, setAnswers] = useState<QuizAnswer[]>(normalizeAnswers(initialQuiz?.answers ?? []));
@@ -99,12 +104,17 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
             alert('Please enter a quiz name.');
             return;
         }
+        if (questionType === 'Question + Image' && imageMode === 'random' && !webSearch.trim() && !imagePool.length) {
+            setSaveError('Enter a web image search query or select reviewed photos before saving.'); return;
+        }
         const quiz: Quiz = {
             quizName: quizName.trim(),
             questionType,
             question,
             questionImage,
-            webSearch,
+            webSearch: webSearch.trim(),
+            questionImageMode: imageMode,
+            webImagePool: imagePool.length ? imagePool : undefined,
             answerType,
             inputAnswer,
             category,
@@ -191,16 +201,30 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                 </div>
 
                 {questionType === 'Question + Image' && (
-                    <div className="quiz-editor-field quiz-editor-media">
-                        <button className="quiz-editor-image-picker" style={{height:'20vh',width:'100%',maxWidth:300,padding:0}} onClick={() => setPickTarget('question')}>
-                            {questionImage ? <StoredImage path={questionImage} externalBasePath={externalBasePath} fallbackName={quizName} alt="Question" style={{width:'100%',height:'100%',objectFit:'contain'}} /> : 'Choose an image'}
-                        </button>
-                        <div className="quiz-editor-search-field">
-                            <label>Web search query (optional)</label>
-                            <input value={webSearch} onChange={event => setWebSearch(event.target.value)} placeholder="Enter terms to search for alternative images" />
-                            <small>Search for alternative pictures to swipe through while answering.</small>
+                    <section className="quiz-editor-field quiz-editor-media" aria-label="Question image setup">
+                        <h3>Question image</h3>
+                        <label htmlFor="quiz-image-mode">Image shown when the quiz starts</label>
+                        <select id="quiz-image-mode" value={imageMode} onChange={event => setImageMode(event.target.value as 'saved' | 'random')}>
+                            <option value="saved">Saved image · swipe for other photos</option>
+                            <option value="random">Random web photo each time</option>
+                        </select>
+                        <p className="quiz-image-setup-help">{imageMode === 'random'
+                            ? 'A different view each attempt. For “What is this monument?”, search for the monument, then review the photos.'
+                            : 'Start with a chosen image. Add a web query to browse more views while answering.'}</p>
+                        <div className="quiz-editor-saved-image">
+                            <button className="quiz-editor-image-picker" aria-label={imageMode === 'random' ? 'Choose saved fallback image' : 'Choose saved question image'} onClick={() => setPickTarget('question')}>
+                                {questionImage ? <StoredImage path={questionImage} externalBasePath={externalBasePath} fallbackName={quizName} alt="Saved question image" /> : <Icon name="images" size={32} />}
+                            </button>
+                            <div><strong>{imageMode === 'random' ? 'Fallback image (optional)' : 'Saved image'}</strong>
+                                <p className="quiz-image-setup-help">{imageMode === 'random' ? 'Choose a library image to use when web photos cannot load.' : 'Choose from your image library or select a search result below.'}</p>
+                                {/^https?:\/\//i.test(questionImage) && <p className="quiz-image-setup-help">This is a web photo. Choose a library image for offline access.</p>}
+                                <button className="button-secondary" onClick={() => setPickTarget('question')}>Choose library image</button>
+                                {questionImage && <button className="button-secondary" onClick={() => setQuestionImage('')}>Remove image</button>}
+                            </div>
                         </div>
-                    </div>
+                        <WebImageSetup query={webSearch} onQueryChange={setWebSearch} random={imageMode === 'random'}
+                            pool={imagePool} onPoolChange={setImagePool} onUseImage={setQuestionImage} />
+                    </section>
                 )}
 
                 <div className="quiz-editor-field">
@@ -250,7 +274,8 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                 {answerType === 'Image select' && (
                     <div className="quiz-editor-field quiz-editor-answers">
                         {answers.map((answer, index) => (
-                            <div className="quiz-editor-answer-row" key={index}>
+                            <div className="quiz-editor-image-answer" key={index}>
+                            <div className="quiz-editor-answer-row">
                                 <input
                                     type="radio"
                                     name="correctAnswer"
@@ -291,6 +316,10 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                     placeholder="Answer label"
                                 />
                                 <button onClick={() => handleRemoveAnswer(index)}>Remove</button>
+                            </div>
+                            <WebImageSetup query={answer.webSearch ?? ''}
+                                onQueryChange={value => setAnswers(previous => previous.map((item, i) => i === index ? { ...item, webSearch: value } : item))}
+                                onUseImage={image => setAnswers(previous => previous.map((item, i) => i === index ? { ...item, image } : item))} />
                             </div>
                         ))}
                     </div>

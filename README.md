@@ -16,6 +16,7 @@ This project is built with:
 The app includes:
 - AI Grader: select private-server grading online or local model inference offline. Both use the selected Gemma 4 E4B model.
 - Image Library: browse external image folders, import photos, create folders, rename/delete assets, and export/import data.
+- Web images: preview Wikimedia Commons results in the quiz editor, choose a reviewed random photo set, and swipe through preloaded views while answering. Image choices have their own queries.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.
 - Category exclusions: select categories and deactivate them to keep their entire branches out of parent selections. Reactivate them when needed.
 - Quiz moves: change a quiz’s category in the editor with a searchable hierarchy and full breadcrumb path. Saving moves the stored quiz and preserves its learning history.
@@ -71,6 +72,7 @@ npx cap run android
 - `docs/gpu-lifetime-2026-10-03.md` - foreground sessions, GPU release, and shared server verification
 - `docs/category-exclusions-sounds-2026-10-03.md` - category activation, sound controls, phone checks, and deployment
 - `docs/quiz-moves-2026-10-06.md` - quiz moves, destination safeguards, editor checks, and APK installation
+- `docs/web-images-2026-10-07.md` - photo search, reviewed random images, preloading, provider limitations and APK installation
 - `capacitor.config.ts` - Capacitor application configuration
 
 ## Notes

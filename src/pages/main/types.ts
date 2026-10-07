@@ -1,3 +1,5 @@
+import type { ImageSearchResult } from '../../lib/imageSearch';
+
 export interface Category {
   id: string;
   /** Exclude this category and its descendants from quiz selection. */
@@ -17,6 +19,9 @@ export interface Quiz {
   question: string;
   questionImage: string;
   webSearch: string;
+  questionImageMode?: 'saved' | 'random';
+  /** Optional reviewed set; otherwise random mode searches the query. */
+  webImagePool?: ImageSearchResult[];
   answerType: string;
   inputAnswer: string;
   category?: string;
