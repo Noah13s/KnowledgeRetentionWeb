@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import './CategoryEditor.css';
 import GridList from '../../components/GridList';
@@ -11,11 +10,16 @@ import PromptModal from '../../components/PromptModal';
 import QuizPlayer from './QuizPlayer';
 import type { Quiz } from './types';
 import type { Category } from './types';
-
-interface LoadedJsonFile {
-  path: string;
-  data: any;
-}
+import PageHeader from '../../components/PageHeader';
+import Icon from '../../components/Icon';
+import StoredImage from '../../components/StoredImage';
+import { showToast } from '../../lib/toast';
+import { markBackupNeeded } from '../../lib/backupStatus';
+import { loadCategoriesJson, loadQuizJsonFiles, invalidateQuizFilesCache } from '../../lib/quizFiles';
+import { saveQuizToStorage } from '../../lib/quizStorage';
+import { warmupLocalLlmIfDownloaded } from '../../lib/localLlm';
+import { getQuizAnswerCounts, getQuizStatsKey, prioritizeDifficultQuizzes, moveQuizHistory } from '../../lib/quizStats';
+import { getExcludedCategoryIds, getSelectableCategoryIds, setCategoriesDisabled } from '../../lib/categorySelection';
 
 function makeId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -54,6 +58,7 @@ function collectCategoryIds(category: Category): string[] {
 function sanitizeCategoryTree(list: any[]): Category[] {
   return (Array.isArray(list) ? list : []).map((cat) => ({
     id: typeof cat?.id === 'string' && cat.id.trim() ? cat.id : makeId(),
+    disabled: cat?.disabled === true,
     Name: normalizeText(cat?.Name ?? ''),
     Description: typeof cat?.Description === 'string' ? cat.Description : '',
     ImageFile: typeof cat?.ImageFile === 'string' ? cat.ImageFile : '',
@@ -149,51 +154,20 @@ function migrateQuizPayload(data: any, categories: Category[]) {
   return migrateQuizObject(data, categories);
 }
 
-function extractQuizzes(data: any): Quiz[] {
+function extractQuizzes(data: any, storagePath?: string): Quiz[] {
   if (Array.isArray(data)) {
-    return data.filter(isObject) as Quiz[];
+    return (data.filter(isObject) as Quiz[]).map((quiz) => ({ ...quiz, storagePath }));
   }
   if (isObject(data)) {
-    return [data as Quiz];
+    return [{ ...(data as Quiz), storagePath }];
   }
   return [];
 }
 
-async function loadJsonFilesRecursively(
-  path: string,
-  directory: Directory
-): Promise<LoadedJsonFile[]> {
-  const entries = await Filesystem.readdir({ path, directory });
-  const results: LoadedJsonFile[] = [];
-
-  for (const entry of entries.files) {
-    const childPath = path ? `${path}/${entry.name}` : entry.name;
-
-    if (entry.type === 'directory') {
-      const nested = await loadJsonFilesRecursively(childPath, directory);
-      results.push(...nested);
-      continue;
-    }
-
-    if (entry.name.toLowerCase().endsWith('.json')) {
-      const file = await Filesystem.readFile({
-        path: childPath,
-        directory,
-        encoding: Encoding.UTF8,
-      });
-
-      try {
-        results.push({
-          path: childPath,
-          data: JSON.parse(file.data as string),
-        });
-      } catch (err) {
-        console.warn(`Skipping invalid JSON file: ${childPath}`, err);
-      }
-    }
-  }
-
-  return results;
+function stripQuizStoragePath(quiz: Quiz): Quiz {
+  const portableQuiz = { ...quiz };
+  delete portableQuiz.storagePath;
+  return portableQuiz;
 }
 
 function collectDescendantIdsFromSelected(categories: Category[], selectedIds: string[]) {
@@ -253,40 +227,44 @@ export default function CategoryPage() {
   const [quizPlayCount, setQuizPlayCount] = usePersistentState<number | 'all'>('categoryEditor.quizPlayCount', 5);
   const [randomizeQuizzes, setRandomizeQuizzes] = usePersistentState<boolean>('categoryEditor.randomizeQuizzes', false);
   const [quizzesForPlayer, setQuizzesForPlayer] = usePersistentState<Quiz[]>('categoryEditor.quizzesForPlayer', []);
+  const [sortOrder, setSortOrder] = useState<'az' | 'za'>('az');
+  const [isLoadingData, setIsLoadingData] = useState(!hasLoaded);
+  const [isLoadingQuizzes, setIsLoadingQuizzes] = useState(!hasLoaded);
+  const [isStartingQuiz, setIsStartingQuiz] = useState(false);
+  const [isSavingCategories, setIsSavingCategories] = useState(false);
+  const addedCategoryIdsRef = useRef(addedCategoryIds);
+
+  useEffect(() => {
+    addedCategoryIdsRef.current = addedCategoryIds;
+  }, [addedCategoryIds]);
 
   useEffect(() => {
     if (hasLoaded) return;
 
     const run = async () => {
-      try {
-        const uriResult = await Filesystem.getUri({
+      void Filesystem.getUri({
           path: '',
           directory: Directory.External,
-        });
-        setExternalBasePath(uriResult.uri);
-      } catch (e) {
-        console.error('Failed to get external base path', e);
-      }
+        })
+        .then((uriResult) => setExternalBasePath(uriResult.uri))
+        .catch((error) => console.error('Failed to get external base path', error));
 
       let migratedCategories: Category[] = [];
 
       try {
-        const categoriesFile = await Filesystem.readFile({
-          path: 'categories.json',
-          directory: Directory.External,
-          encoding: Encoding.UTF8,
-        });
-
-        const parsedCategories = JSON.parse(categoriesFile.data as string);
-        migratedCategories = sanitizeCategoryTree(parsedCategories.categories ?? []);
+        const parsedCategories = await loadCategoriesJson() as { categories?: unknown[] };
+        const storedCategories = parsedCategories.categories ?? [];
+        migratedCategories = sanitizeCategoryTree(storedCategories);
         setCategories(migratedCategories);
 
-        await Filesystem.writeFile({
-          path: 'categories.json',
-          directory: Directory.External,
-          encoding: Encoding.UTF8,
-          data: JSON.stringify({ categories: migratedCategories }, null, 2),
-        });
+        if (JSON.stringify(storedCategories) !== JSON.stringify(migratedCategories)) {
+          await Filesystem.writeFile({
+            path: 'categories.json',
+            directory: Directory.External,
+            encoding: Encoding.UTF8,
+            data: JSON.stringify({ categories: migratedCategories }, null, 2),
+          });
+        }
       } catch (err: any) {
         console.warn('categories.json not found, starting empty:', err);
         migratedCategories = [];
@@ -305,8 +283,12 @@ export default function CategoryPage() {
         }
       }
 
+      // The category tree can be browsed immediately. Quiz files continue
+      // loading independently alongside the model warm-up.
+      setIsLoadingData(false);
+
       try {
-        const quizFiles = await loadJsonFilesRecursively('quizzes', Directory.External);
+        const quizFiles = await loadQuizJsonFiles();
 
         const migratedFiles = quizFiles.map((file) => ({
           ...file,
@@ -328,13 +310,31 @@ export default function CategoryPage() {
           }
         }
 
-        setQuizzes(
-          migratedFiles.flatMap((file) => extractQuizzes(file.data))
-        );
+        const loadedQuizzes = migratedFiles.flatMap((file) => extractQuizzes(file.data, file.path));
+        setQuizzes(loadedQuizzes);
 
-        setAvailableQuizzes((prev) =>
-          prev.map((quiz) => migrateQuizObject(quiz, migratedCategories))
-        );
+        setAvailableQuizzes((prev) => {
+          const selectedCategorySet = new Set(
+            getSelectableCategoryIds(migratedCategories, addedCategoryIdsRef.current)
+          );
+          const selectedFromLoaded = loadedQuizzes.filter((quiz) => {
+            const categoryId = getQuizCategoryId(quiz, migratedCategories);
+            return categoryId ? selectedCategorySet.has(categoryId) : false;
+          });
+          const merged = [
+            ...prev.map((quiz) => migrateQuizObject(quiz, migratedCategories)),
+            ...selectedFromLoaded,
+          ];
+          const seen = new Set<string>();
+          const excluded = getExcludedCategoryIds(migratedCategories);
+          return merged.filter((quiz) => {
+            if (excluded.has(getQuizCategoryId(quiz, migratedCategories) ?? '')) return false;
+            const key = quizKey(quiz, migratedCategories);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        });
       } catch (err: any) {
         console.warn('No quizzes folder found, starting empty:', err);
         setQuizzes([]);
@@ -352,6 +352,7 @@ export default function CategoryPage() {
       }
 
       setHasLoaded(true);
+      setIsLoadingQuizzes(false);
     };
 
     run();
@@ -372,8 +373,62 @@ export default function CategoryPage() {
         break;
       }
     }
-    return currentList;
+    return [...currentList].sort((a, b) => {
+      const comparison = a.Name.localeCompare(b.Name, undefined, { sensitivity: 'base' });
+      return sortOrder === 'az' ? comparison : -comparison;
+    });
   })();
+
+  const quizKeysByCategory = new Map<string, Set<string>>();
+  for (const quiz of quizzes) {
+    const categoryId = getQuizCategoryId(quiz, categories);
+    if (!categoryId) continue;
+    const keys = quizKeysByCategory.get(categoryId) ?? new Set<string>();
+    keys.add(quizKey(quiz, categories));
+    quizKeysByCategory.set(categoryId, keys);
+  }
+  const categoryQuizCounts = new Map<string, number>();
+  const countCategoryQuizzes = (category: Category): Set<string> => {
+    const keys = new Set(quizKeysByCategory.get(category.id) ?? []);
+    for (const child of category.subCategories ?? []) {
+      for (const key of countCategoryQuizzes(child)) keys.add(key);
+    }
+    categoryQuizCounts.set(category.id, keys.size);
+    return keys;
+  };
+  categories.forEach(countCategoryQuizzes);
+  const quizAnswerCounts = getQuizAnswerCounts();
+  const excludedCategoryIds = getExcludedCategoryIds(categories);
+
+  useEffect(() => {
+    const excluded = getExcludedCategoryIds(categories);
+    const filtered = availableQuizzes.filter(quiz => !excluded.has(getQuizCategoryId(quiz, categories) ?? ''));
+    if (filtered.length !== availableQuizzes.length) setAvailableQuizzes(filtered);
+    const added = addedCategoryIdsRef.current.filter(id => !excluded.has(id));
+    if (added.length !== addedCategoryIdsRef.current.length) {
+      addedCategoryIdsRef.current = added;
+      setAddedCategoryIds(added);
+    }
+  }, [categories, availableQuizzes, setAvailableQuizzes, setAddedCategoryIds]);
+
+  const selectedAreDisabled = selectedCategoryIds.length > 0 && selectedCategoryIds.every(id => findCategoryById(categories, id)?.disabled);
+  async function toggleSelectedCategories() {
+    if (!selectedCategoryIds.length || isSavingCategories) return;
+    const disabled = !selectedAreDisabled;
+    const updated = setCategoriesDisabled(categories, selectedCategoryIds, disabled);
+    setIsSavingCategories(true);
+    try {
+      await Filesystem.writeFile({ path: 'categories.json', directory: Directory.External,
+        encoding: Encoding.UTF8, data: JSON.stringify({ categories: updated }, null, 2) });
+      setCategories(updated);
+      markBackupNeeded();
+      showToast(disabled ? 'Categories deactivated. Their quizzes are excluded.' : 'Categories reactivated. Use Add quizzes to include them.');
+      cancelSelection();
+    } catch (error) {
+      console.error('Failed to save category activation:', error);
+      showToast('Could not save category changes', 'error');
+    } finally { setIsSavingCategories(false); }
+  }
 
   const openCategory = (category: Category) => {
     setCategoryPath((prev) => [...prev, category.Name]);
@@ -454,7 +509,9 @@ export default function CategoryPage() {
         encoding: Encoding.UTF8,
         data: JSON.stringify({ categories: updatedCategories }, null, 2),
       });
+      markBackupNeeded();
       console.log('Successfully created and saved new category:', newCategory.Name);
+      showToast('Category created');
     } catch (err) {
       console.error('Failed to write updated categories structure to disk:', err);
       alert('Could not save new category to device storage.');
@@ -490,7 +547,9 @@ export default function CategoryPage() {
         encoding: Encoding.UTF8,
         data: JSON.stringify({ categories: updatedCategories }, null, 2),
       });
+      markBackupNeeded();
       console.log('Deleted successfully.');
+      showToast('Categories deleted');
     } catch (err) {
       console.error('Failed to save changes after deletion:', err);
       alert('Could not save changes to storage.');
@@ -576,7 +635,9 @@ export default function CategoryPage() {
         ),
       });
 
+      markBackupNeeded();
       console.log('Category renamed successfully.');
+      showToast('Category renamed');
     } catch (err) {
       console.error('Failed to save renamed category:', err);
       alert('Could not save category changes.');
@@ -585,29 +646,37 @@ export default function CategoryPage() {
     cancelSelection();
   }
 
-  function shuffleArray<T>(items: T[]): T[] {
-    const result = [...items];
-    for (let i = result.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [result[i], result[j]] = [result[j], result[i]];
-    }
-    return result;
-  }
-
-  function startQuiz() {
-    let list = [...availableQuizzes];
+  async function startQuiz() {
+    if (isStartingQuiz) return;
+    let list = availableQuizzes.filter(quiz => !excludedCategoryIds.has(getQuizCategoryId(quiz, categories) ?? ''));
+    if (!list.length) return;
     if (randomizeQuizzes) {
-      list = shuffleArray(list);
+      list = prioritizeDifficultQuizzes(list);
     }
     const count = quizPlayCount === 'all' ? list.length : Math.min(quizPlayCount, list.length);
-    setQuizzesForPlayer(list.slice(0, count));
+    const selectedQuizzes = list.slice(0, count);
+
+    if (selectedQuizzes.some((quiz) => quiz.answerType === 'Input')) {
+      setIsStartingQuiz(true);
+      try {
+        await warmupLocalLlmIfDownloaded();
+      } finally {
+        setIsStartingQuiz(false);
+      }
+    }
+
+    setQuizzesForPlayer(selectedQuizzes);
     setIsPlayingQuiz(true);
   }
 
   function selectQuizzesFromCategories() {
     if (selectedCategoryIds.length === 0) return;
 
-    const selectedWithChildren = collectDescendantIdsFromSelected(categories, selectedCategoryIds);
+    const selectedWithChildren = getSelectableCategoryIds(categories, selectedCategoryIds);
+    if (!selectedWithChildren.length) {
+      showToast('These categories are deactivated. Reactivate them first.');
+      return;
+    }
 
     const matched = quizzes.filter((quiz) => {
       const quizCategoryId = getQuizCategoryId(quiz, categories);
@@ -625,7 +694,15 @@ export default function CategoryPage() {
       });
     });
 
-    setAddedCategoryIds((prev) => Array.from(new Set([...prev, ...selectedWithChildren])));
+    const nextAddedCategoryIds = Array.from(new Set([
+      ...addedCategoryIdsRef.current,
+      ...selectedWithChildren,
+    ]));
+    addedCategoryIdsRef.current = nextAddedCategoryIds;
+    setAddedCategoryIds(nextAddedCategoryIds);
+    if (isLoadingQuizzes) {
+      showToast('Category selected. Its quizzes will appear when loading finishes.');
+    }
     cancelSelection();
   }
 
@@ -640,12 +717,17 @@ export default function CategoryPage() {
     };
 
     setAvailableQuizzes((prev) => prev.filter((q) => !belongsToSelection(q)));
-    setAddedCategoryIds((prev) => prev.filter((id) => !selectedWithChildren.includes(id)));
+    const nextAddedCategoryIds = addedCategoryIdsRef.current.filter(
+      (id) => !selectedWithChildren.includes(id)
+    );
+    addedCategoryIdsRef.current = nextAddedCategoryIds;
+    setAddedCategoryIds(nextAddedCategoryIds);
     cancelSelection();
   }
 
   function clearAllSelections() {
     setAvailableQuizzes([]);
+    addedCategoryIdsRef.current = [];
     setAddedCategoryIds([]);
   }
 
@@ -653,6 +735,39 @@ export default function CategoryPage() {
     const categoryId = getQuizCategoryId(quiz, currentCategories);
     const categoryPart = categoryId ?? normalizeCategoryPath(quiz.category ?? '');
     return `${categoryPart}::${quiz.quizName}`;
+  }
+
+  async function removeQuizFromStorage(targetQuiz: Quiz, exceptPath?: string): Promise<number> {
+    const targetKey = quizKey(targetQuiz, categories);
+    const quizFiles = await loadQuizJsonFiles();
+    let removedCount = 0;
+
+    for (const file of quizFiles) {
+      if (file.path === exceptPath) continue;
+
+      const migratedPayload = migrateQuizPayload(file.data, categories);
+      const fileQuizzes = extractQuizzes(migratedPayload, file.path);
+      const matches = fileQuizzes.filter((quiz) => quizKey(quiz, categories) === targetKey);
+      if (matches.length === 0) continue;
+
+      removedCount += matches.length;
+      const remaining = fileQuizzes
+        .filter((quiz) => quizKey(quiz, categories) !== targetKey)
+        .map(stripQuizStoragePath);
+
+      if (remaining.length === 0) {
+        await Filesystem.deleteFile({ path: file.path, directory: Directory.External });
+      } else {
+        await Filesystem.writeFile({
+          path: file.path,
+          directory: Directory.External,
+          encoding: Encoding.UTF8,
+          data: JSON.stringify(remaining, null, 2),
+        });
+      }
+    }
+
+    return removedCount;
   }
 
   const isDeselectMode =
@@ -687,7 +802,9 @@ export default function CategoryPage() {
         encoding: Encoding.UTF8,
         data: JSON.stringify({ categories: updatedCategories }, null, 2),
       });
+      markBackupNeeded();
       console.log('Image set successfully.');
+      showToast('Category image updated');
     } catch (err) {
       console.error('Failed to save changes after setting image:', err);
       alert('Could not save changes to storage.');
@@ -713,14 +830,13 @@ export default function CategoryPage() {
       const resolvedCategoryId =
         quiz.categoryId ??
         resolveCategoryIdFromPath(categories, quiz.category ?? '') ??
-        originalQuiz?.categoryId ??
         null;
 
       const resolvedCategoryPath =
         normalizeCategoryPath(
-          quiz.category ??
-          (resolvedCategoryId ? getCategoryPathById(categories, resolvedCategoryId) ?? '' : '')
-        ) || normalizeCategoryPath(categoryPath.join('/'));
+          (resolvedCategoryId ? getCategoryPathById(categories, resolvedCategoryId) : null) ??
+          quiz.category ?? ''
+        );
 
       const quizToSave: Quiz = {
         ...quiz,
@@ -728,47 +844,35 @@ export default function CategoryPage() {
         category: resolvedCategoryPath,
       };
 
-      const fileName = `quizzes/${resolvedCategoryPath}/${quizToSave.quizName}.json`.replace(/\/+/g, '/');
-
-      await Filesystem.writeFile({
-        path: fileName,
-        directory: Directory.External,
-        encoding: Encoding.UTF8,
-        data: JSON.stringify(quizToSave, null, 2),
-        recursive: true,
+      invalidateQuizFilesCache();
+      const files = await loadQuizJsonFiles();
+      const fileName = await saveQuizToStorage(files, quizToSave, originalQuiz, q => quizKey(q, categories), {
+        exists: async path => {
+          try { await Filesystem.stat({ path, directory: Directory.External }); return true; }
+          catch (error) {
+            const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+            const message = error instanceof Error ? error.message : '';
+            if (code === 'OS-PLUG-FILE-0008' || message === 'Entry does not exist.') return false;
+            throw error;
+          }
+        },
+        write: async (path, data) => { await Filesystem.writeFile({ path, directory: Directory.External,
+          encoding: Encoding.UTF8, data: JSON.stringify(data, null, 2), recursive: true }); },
+        remove: async path => { await Filesystem.deleteFile({ path, directory: Directory.External }); },
       });
+      invalidateQuizFilesCache();
+      if (originalQuiz) moveQuizHistory(originalQuiz, quizToSave);
       invalidateQuizImageUsageCache();
+      markBackupNeeded();
 
-      if (
-        originalQuiz &&
-        (
-          originalQuiz.quizName !== quizToSave.quizName ||
-          normalizeCategoryPath(originalQuiz.category ?? '') !== resolvedCategoryPath ||
-          originalQuiz.categoryId !== quizToSave.categoryId
-        )
-      ) {
-        const originalResolvedCategoryPath =
-          normalizeCategoryPath(
-            originalQuiz.category ??
-            (originalQuiz.categoryId
-              ? getCategoryPathById(categories, originalQuiz.categoryId) ?? ''
-              : '')
-          ) || '';
-
-        const oldFileName = `quizzes/${originalResolvedCategoryPath}/${originalQuiz.quizName}.json`.replace(/\/+/g, '/');
-        try {
-          await Filesystem.deleteFile({ path: oldFileName, directory: Directory.External });
-        } catch (e) {
-          console.warn('Old quiz file not found, nothing to clean up:', e);
-        }
-      }
+      const savedQuiz = { ...quizToSave, storagePath: fileName };
 
       const replaceInList = (list: Quiz[]) => {
         const withoutOld = originalQuiz
           ? list.filter((q) => quizKey(q, categories) !== quizKey(originalQuiz, categories))
           : list;
 
-        return [...withoutOld, quizToSave];
+        return [...withoutOld, savedQuiz];
       };
 
       setQuizzes((prev) => replaceInList(prev));
@@ -776,9 +880,12 @@ export default function CategoryPage() {
 
       setIsEditingQuiz(false);
       setEditingQuiz(null);
+      const moved = originalQuiz && getQuizCategoryId(originalQuiz, categories) !== resolvedCategoryId;
+      showToast(moved ? 'Quiz moved' : originalQuiz ? 'Quiz updated' : 'Quiz created');
     } catch (err) {
       console.error('Failed to save quiz:', err);
-      alert('Could not save the quiz to device storage.');
+      invalidateQuizFilesCache();
+      throw err;
     }
   }
 
@@ -787,23 +894,23 @@ export default function CategoryPage() {
     if (!confirmDelete) return;
 
     try {
-      const categoryPathForFile =
-        normalizeCategoryPath(
-          quiz.category ??
-          (quiz.categoryId ? getCategoryPathById(categories, quiz.categoryId) ?? '' : '')
-        ) || normalizeCategoryPath(categoryPath.join('/'));
-
-      const fileName = `quizzes/${categoryPathForFile}/${quiz.quizName}.json`.replace(/\/+/g, '/');
-      await Filesystem.deleteFile({ path: fileName, directory: Directory.External });
+      const removedCount = await removeQuizFromStorage(quiz);
+      if (removedCount === 0) {
+        throw new Error(`The storage file for "${quiz.quizName}" could not be found.`);
+      }
       invalidateQuizImageUsageCache();
+      markBackupNeeded();
     } catch (e) {
-      console.warn('Quiz file not found, nothing to delete on disk:', e);
+      console.error('Could not delete quiz from storage:', e);
+      alert('Could not delete this quiz from storage. It has not been removed from the list.');
+      return;
     }
 
     setQuizzes((prev) => prev.filter((q) => quizKey(q, categories) !== quizKey(quiz, categories)));
     setAvailableQuizzes((prev) => prev.filter((q) => quizKey(q, categories) !== quizKey(quiz, categories)));
     setIsEditingQuiz(false);
     setEditingQuiz(null);
+    showToast('Quiz deleted');
   }
 
   if (isPickingImage) {
@@ -819,6 +926,7 @@ export default function CategoryPage() {
   if (isEditingQuiz) {
     return (
       <QuizEditor
+        categories={categories}
         initialQuiz={editingQuiz}
         defaultCategory={
           editingQuiz
@@ -848,149 +956,138 @@ export default function CategoryPage() {
     );
   }
 
+  const categorySubtitle = categoryPath.length > 0 ? categoryPath.join('  /  ') : 'Choose categories for your next quiz';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '5px', padding: '10px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', justifyContent: 'center' }}>
-        {isSelectionMode ? (
+    <div className="screen category-screen">
+      <PageHeader
+        title="Quiz"
+        subtitle={categorySubtitle}
+        onBack={categoryPath.length > 0 ? goBack : undefined}
+        actions={!isSelectionMode ? (
           <>
-            <button style={{ backgroundColor: '#e74c3c', color: 'white' }} onClick={cancelSelection}>
-              Cancel Selection
-            </button>
-            <button disabled={selectedCategoryIds.length === 0} onClick={deleteCategories}>
-              Delete
-            </button>
-            <button disabled={selectedCategoryIds.length !== 1} onClick={renameCategory}>
-              Rename
-            </button>
-            <button disabled={selectedCategoryIds.length !== 1} onClick={() => setIsPickingImage(true)}>
-              Set image
-            </button>
+            <button className="icon-button" onClick={createCategory} aria-label="New category"><Icon name="folder" /><span className="desktop-action-label">New category</span></button>
+            <button className="button-primary button-with-icon" onClick={() => openQuizEditor(null)}><Icon name="add" /> Quiz</button>
           </>
+        ) : undefined}
+      />
+
+      {isSelectionMode ? (
+        <div className="category-selection-toolbar">
+          <button className="button-cancel" onClick={cancelSelection}>Cancel</button>
+          <strong>{selectedCategoryIds.length} selected</strong>
+          <button className="button-secondary" disabled={!selectedCategoryIds.length || isSavingCategories} onClick={() => void toggleSelectedCategories()}>
+            {isSavingCategories ? 'Saving…' : selectedAreDisabled ? 'Reactivate' : 'Deactivate'}
+          </button>
+          <button
+            className={isDeselectMode ? 'button-secondary' : 'button-primary'}
+            disabled={selectedCategoryIds.length === 0}
+            onClick={isDeselectMode ? deselectQuizzesFromCategories : selectQuizzesFromCategories}
+          >
+            {isDeselectMode ? 'Remove quizzes' : 'Add quizzes'}
+          </button>
+          <button className="icon-button" disabled={selectedCategoryIds.length !== 1} onClick={renameCategory} aria-label="Rename"><Icon name="edit" /></button>
+          <button className="icon-button" disabled={selectedCategoryIds.length !== 1} onClick={() => setIsPickingImage(true)} aria-label="Set image"><Icon name="images" /></button>
+          <button className="icon-button button-danger" disabled={selectedCategoryIds.length === 0} onClick={deleteCategories} aria-label="Delete"><Icon name="trash" /></button>
+        </div>
+      ) : (
+        <div className="category-browse-toolbar">
+          <span>Open a category to browse it, or use Select to organise several.</span>
+          <button className="button-secondary" onClick={() => setIsSelectionMode(true)}>Select</button>
+          <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as 'az' | 'za')} aria-label="Sort categories">
+            <option value="az">A–Z</option>
+            <option value="za">Z–A</option>
+          </select>
+        </div>
+      )}
+
+      <div className="category-content-scroll">
+        {isLoadingData ? (
+          <div className="loading-state" role="status" aria-live="polite">
+            <span className="loading-spinner" aria-hidden="true" />
+            <strong>Loading quizzes…</strong>
+          </div>
+        ) : currentCategories.length === 0 ? (
+          <div className="empty-state"><strong>No categories here</strong><span>Create a category or add a quiz in this folder.</span></div>
         ) : (
-          <>
-            <button onClick={() => createCategory()}>New Category</button>
-            <button onClick={() => openQuizEditor(null)}>New Quiz</button>
-            <select>
-              <option>Name (A-Z)</option>
-              <option>Name (Z-A)</option>
-              <option>Date (Newest)</option>
-              <option>Date (Oldest)</option>
-            </select>
-            <button onClick={goBack} disabled={categoryPath.length === 0}>
-              Go back
-            </button>
-          </>
-        )}
-      </div>
-
-      <div style={{ padding: '5px 15px', color: 'white', fontSize: '12px', opacity: 0.7 }}>
-        Current Path: /{categoryPath.join('/')}
-      </div>
-
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', backgroundColor: '#282a35' }}>
         <GridList
+          className="category-grid"
           items={currentCategories}
           getId={(cat) => cat.id}
           getTitle={(cat) => cat.Name}
+          getSubtitle={(cat) => {
+            const count = categoryQuizCounts.get(cat.id) ?? 0;
+            return `${count} ${count === 1 ? 'quiz' : 'quizzes'}${excludedCategoryIds.has(cat.id) ? cat.disabled ? ' · Deactivated' : ' · Parent deactivated' : ''}`;
+          }}
+          isMuted={(cat) => excludedCategoryIds.has(cat.id)}
           isSelected={(cat) => selectedCategoryIds.includes(cat.id)}
           isConfirmed={(cat) => addedCategoryIds.includes(cat.id)}
           onItemClick={handleItemInteraction}
           onItemLongPress={handleLongPress}
           renderVisual={(category) =>
             category.ImageFile ? (
-              <img
+              <StoredImage
                 className="thumbnail"
-                src={
-                  category.ImageFile.startsWith('file://') || category.ImageFile.startsWith('http')
-                    ? Capacitor.convertFileSrc(category.ImageFile)
-                    : Capacitor.convertFileSrc(`${externalBasePath}/${category.ImageFile.replace(/^\//, '')}`)
-                }
+                path={category.ImageFile}
+                externalBasePath={externalBasePath}
+                fallbackName={category.Name}
                 alt={category.Name}
               />
             ) : (
-              <div className="placeholder-img">No Image</div>
+              <div className="placeholder-img"><Icon name="quiz" size={32} /></div>
             )
           }
         />
+        )}
+
+        {availableQuizzes.length > 0 && (
+          <section className="selected-quizzes-section">
+            <div className="selected-quizzes-heading">
+              <div><strong>Selected quizzes</strong><span>{availableQuizzes.length} available</span></div>
+              <button className="button-ghost" onClick={clearAllSelections}>Clear</button>
+            </div>
+          <GridList
+            className="quiz-preview-grid"
+            items={availableQuizzes}
+            getId={(quiz) => quizKey(quiz, categories)}
+            getTitle={(quiz) => quiz.quizName}
+            getSubtitle={(quiz) => `Answered ${quizAnswerCounts[getQuizStatsKey(quiz)] ?? 0} times`}
+            onItemClick={openQuizEditor}
+            renderVisual={(quiz) =>
+              quiz.questionImage ? (
+                <StoredImage
+                  className="thumbnail"
+                  path={quiz.questionImage}
+                  externalBasePath={externalBasePath}
+                  fallbackName={quiz.quizName}
+                  alt={quiz.quizName}
+                />
+              ) : (
+                <div className="placeholder-img"><Icon name="quiz" size={32} /></div>
+              )
+            }
+          />
+          </section>
+        )}
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', justifyContent: 'center' }}>
-        <button disabled={availableQuizzes.length === 0} onClick={startQuiz}>
-          Start Quiz
-        </button>
-
+      <div className="quiz-start-bar">
         <select
           value={quizPlayCount}
           onChange={(e) => setQuizPlayCount(e.target.value === 'all' ? 'all' : Number(e.target.value))}
           disabled={availableQuizzes.length === 0}
+          aria-label="Number of quizzes"
         >
-          {Array.from(
-            { length: Math.floor(availableQuizzes.length / 5) },
-            (_, i) => (i + 1) * 5
-          ).map((count) => (
-            <option key={count} value={count}>
-              {count}
-            </option>
-          ))}
-          <option value="all">All ({availableQuizzes.length})</option>
+          {[5, 10, 15, 20].filter((count) => count < availableQuizzes.length).map((count) => <option key={count} value={count}>{count}</option>)}
+          <option value="all">All {availableQuizzes.length > 0 ? `(${availableQuizzes.length})` : ''}</option>
         </select>
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'white' }}>
-          <input
-            type="checkbox"
-            checked={randomizeQuizzes}
-            onChange={(e) => setRandomizeQuizzes(e.target.checked)}
-          />
-          Randomize
-        </label>
-
-        {isSelectionMode && (
-          <button
-            disabled={selectedCategoryIds.length === 0}
-            onClick={isDeselectMode ? deselectQuizzesFromCategories : selectQuizzesFromCategories}
-          >
-            {isDeselectMode ? 'Deselect' : 'Select'}
-          </button>
-        )}
-
-        <button disabled={addedCategoryIds.length === 0} onClick={clearAllSelections}>
-          Clear selection
+        <button className={`shuffle-toggle ${randomizeQuizzes ? 'active' : ''}`} onClick={() => setRandomizeQuizzes((value) => !value)} aria-pressed={randomizeQuizzes} disabled={availableQuizzes.length === 0} title="Prioritize quizzes answered the fewest times">
+          <Icon name="shuffle" /> <span>Smart shuffle</span>
         </button>
-      </div>
-
-      <div
-        id="quizList"
-        style={{ flex: '1', display: 'flex', flexDirection: 'column', border: '1px solid #ccc', minHeight: '100px' }}
-      >
-        <div style={{ padding: '5px 15px', color: 'white', fontSize: '12px', opacity: 0.7 }}>
-          {availableQuizzes.length > 0
-            ? `Quizzes available (${availableQuizzes.length})`
-            : 'Select one or more categories, then press Select to load their quizzes here.'}
-        </div>
-
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', backgroundColor: '#282a35' }}>
-          <GridList
-            items={availableQuizzes}
-            getId={(quiz) => quizKey(quiz, categories)}
-            getTitle={(quiz) => quiz.quizName}
-            onItemClick={openQuizEditor}
-            renderVisual={(quiz) =>
-              quiz.questionImage ? (
-                <img
-                  className="thumbnail"
-                  src={
-                    quiz.questionImage.startsWith('file://') || quiz.questionImage.startsWith('http')
-                      ? Capacitor.convertFileSrc(quiz.questionImage)
-                      : Capacitor.convertFileSrc(`${externalBasePath}/${quiz.questionImage.replace(/^\//, '')}`)
-                  }
-                  alt={quiz.quizName}
-                />
-              ) : (
-                <div className="placeholder-img">No Image</div>
-              )
-            }
-          />
-        </div>
+        <button className="button-primary quiz-start-button" disabled={availableQuizzes.length === 0 || isLoadingQuizzes || isStartingQuiz} onClick={() => void startQuiz()}>
+          {isLoadingQuizzes || isStartingQuiz ? <span className="loading-spinner quiz-start-spinner" aria-hidden="true" /> : <Icon name="play" />}
+          {isLoadingQuizzes ? 'Loading quizzes…' : isStartingQuiz ? 'Preparing AI…' : 'Start'}
+        </button>
       </div>
         <PromptModal
           open={renameModalOpen}

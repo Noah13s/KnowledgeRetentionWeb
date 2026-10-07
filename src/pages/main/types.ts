@@ -1,5 +1,6 @@
 export interface Category {
   id: string;
+  /** Exclude this category and its descendants from quiz selection. */
   disabled?: boolean;
   Name: string;
   Description: string;
@@ -9,6 +10,7 @@ export interface Category {
 }
 
 export interface Quiz {
+  /** Actual file used to load this quiz. Runtime-only; never written into quiz JSON. */
   storagePath?: string;
   quizName: string;
   questionType: string;
@@ -16,9 +18,8 @@ export interface Quiz {
   questionImage: string;
   webSearch: string;
   answerType: string;
-  inputAnswerType: string;
   inputAnswer: string;
   category?: string;
   categoryId?: string;
-  answers: any[];
+  answers: unknown[];
 }

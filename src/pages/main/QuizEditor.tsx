@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { Capacitor } from '@capacitor/core';
 import ImagePage from './ImageLibrary';
-import type { Quiz } from './types';
+import type { Category, Quiz } from './types';
+import { getQuizCategoryOptions, resolveQuizCategory, quizCategoryChanged } from '../../lib/quizCategories';
+import PageHeader from '../../components/PageHeader';
+import Icon from '../../components/Icon';
+import StoredImage from '../../components/StoredImage';
+import './QuizEditor.css';
 
 interface QuizAnswer {
     text: string;
@@ -10,49 +14,54 @@ interface QuizAnswer {
 }
 
 interface QuizEditorProps {
+    categories: Category[];
     initialQuiz?: Quiz | null;
     defaultCategory: string;
     externalBasePath: string;
-    onSave: (quiz: Quiz, originalQuiz: Quiz | null) => void;
+    onSave: (quiz: Quiz, originalQuiz: Quiz | null) => Promise<void>;
     onDelete?: (quiz: Quiz) => void;
     onCancel: () => void;
 }
 
 const QUESTION_TYPES = ['Question', 'Question + Image'];
 const ANSWER_TYPES = ['Text select', 'Input', 'Image select'];
-const INPUT_ANSWER_TYPES = ['Text', 'Number'];
 
-function normalizeAnswers(raw: any[]): QuizAnswer[] {
+function normalizeAnswers(raw: unknown): QuizAnswer[] {
     if (!Array.isArray(raw)) return [];
     return raw.map((a) => {
         if (typeof a === 'string') return { text: a, image: '', correct: false };
-        return { text: a?.text ?? '', image: a?.image ?? '', correct: !!a?.correct };
+        if (!a || typeof a !== 'object') return { text: '', image: '', correct: false };
+        const answer = a as Partial<QuizAnswer>;
+        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct };
     });
-}
-
-function resolveImageSrc(path: string, externalBasePath: string) {
-    if (path.startsWith('file://') || path.startsWith('http')) {
-        return Capacitor.convertFileSrc(path);
-    }
-    return Capacitor.convertFileSrc(`${externalBasePath}/${path.replace(/^\//, '')}`);
 }
 
 // Target of an in-progress image pick: the question image, or one answer's image by index.
 type PickTarget = 'question' | number;
 
-export default function QuizPage({ initialQuiz = null, defaultCategory, externalBasePath, onSave, onDelete, onCancel }: QuizEditorProps) {
+export default function QuizPage({ initialQuiz = null, categories, defaultCategory, externalBasePath, onSave, onDelete, onCancel }: QuizEditorProps) {
     const [quizName, setQuizName] = useState(initialQuiz?.quizName ?? '');
     const [questionType, setQuestionType] = useState(initialQuiz?.questionType ?? QUESTION_TYPES[0]);
     const [question, setQuestion] = useState(initialQuiz?.question ?? '');
     const [questionImage, setQuestionImage] = useState(initialQuiz?.questionImage ?? '');
     const [webSearch, setWebSearch] = useState(initialQuiz?.webSearch ?? '');
     const [answerType, setAnswerType] = useState(initialQuiz?.answerType ?? ANSWER_TYPES[0]);
-    const [inputAnswerType, setInputAnswerType] = useState(initialQuiz?.inputAnswerType ?? INPUT_ANSWER_TYPES[0]);
     const [inputAnswer, setInputAnswer] = useState(initialQuiz?.inputAnswer ?? '');
     const [answers, setAnswers] = useState<QuizAnswer[]>(normalizeAnswers(initialQuiz?.answers ?? []));
     const [pickTarget, setPickTarget] = useState<PickTarget | null>(null);
-
-    const category = initialQuiz?.category ?? defaultCategory;
+    const categoryOptions = getQuizCategoryOptions(categories);
+    const originalCategory = resolveQuizCategory(categoryOptions, initialQuiz, defaultCategory);
+    const [destination, setDestination] = useState(originalCategory);
+    const [isPickingCategory, setIsPickingCategory] = useState(false);
+    const [categorySearch, setCategorySearch] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
+    const category = destination.path;
+    const isMoving = !!initialQuiz && quizCategoryChanged(originalCategory, destination);
+    const visibleCategories = categoryOptions.filter(option =>
+        (option.id || !originalCategory.path) &&
+        (option.path || 'Uncategorized').toLocaleLowerCase().includes(categorySearch.trim().toLocaleLowerCase())
+    );
 
     function handleClearAnswers() {
         setAnswers([]);
@@ -84,7 +93,8 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
         setPickTarget(null);
     }
 
-    function handleSubmit() {
+    async function handleSubmit() {
+        if (isSaving) return;
         if (!quizName.trim()) {
             alert('Please enter a quiz name.');
             return;
@@ -96,12 +106,15 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
             questionImage,
             webSearch,
             answerType,
-            inputAnswerType,
             inputAnswer,
             category,
+            categoryId: destination.id || undefined,
             answers: answerType === 'Input' ? [] : answers,
         };
-        onSave(quiz, initialQuiz);
+        setIsSaving(true); setSaveError('');
+        try { await onSave(quiz, initialQuiz); }
+        catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save this quiz.'); }
+        finally { setIsSaving(false); }
     }
 
     function handleDelete() {
@@ -121,14 +134,45 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
     }
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", flex: "1", minHeight: 0, height: "100%" }}>
-            <div style={{ flex: "1", minHeight: 0, overflowY: "auto", padding: "10px", display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div>
+        <div className="screen quiz-editor-screen">
+            <PageHeader title={initialQuiz ? 'Edit quiz' : 'New quiz'} subtitle={initialQuiz ? 'Edit details or move to another category' : 'Create a quiz in the selected category'} onBack={isSaving ? undefined : onCancel} />
+            <div className="quiz-editor-form">
+                <section className="quiz-editor-field quiz-editor-category" aria-label="Quiz category">
+                    <div className="quiz-category-heading">
+                        <h3>{isMoving ? 'Move to category' : 'Category'}</h3>
+                        <button className="button-secondary button-with-icon" disabled={isSaving} aria-expanded={isPickingCategory} aria-controls="quiz-category-picker" onClick={() => setIsPickingCategory(value => !value)}>
+                            <Icon name="folder" /> {isPickingCategory ? 'Close picker' : 'Change category'}
+                        </button>
+                    </div>
+                    <ol className="quiz-category-breadcrumb" aria-label="Full category path">
+                        {(category ? category.split('/') : ['Uncategorized']).map((segment, index, segments) => (
+                            <li key={index} aria-current={index === segments.length - 1 ? 'location' : undefined}>{segment}</li>
+                        ))}
+                    </ol>
+                    {destination.disabled && <p className="quiz-category-notice">This category is deactivated. The quiz will be stored here but excluded from quiz selections.</p>}
+                    {isMoving && <p className="quiz-category-notice">Currently in <strong>{originalCategory.path || 'Uncategorized'}</strong>. The quiz moves when you save.</p>}
+                    {isPickingCategory && <div className="quiz-category-picker" id="quiz-category-picker">
+                        <label htmlFor="quiz-category-search">Find a category</label>
+                        <input id="quiz-category-search" type="search" autoCapitalize="none" value={categorySearch} onChange={event => setCategorySearch(event.target.value)} placeholder="Search the full category path" />
+                        <div className="quiz-category-options" aria-label="Available categories">
+                            {visibleCategories.map(option => {
+                                const selected = option.id === destination.id && option.path === destination.path;
+                                const segments = option.path.split('/');
+                                return <button key={option.id} className={`quiz-category-option ${selected ? 'selected' : ''}`} aria-pressed={selected} disabled={isSaving} onClick={() => { setDestination(option); setIsPickingCategory(false); setCategorySearch(''); setSaveError(''); }}>
+                                    <span className="quiz-category-option-copy"><strong>{segments.at(-1) || 'Uncategorized'}</strong><small>{segments.length > 1 ? segments.slice(0, -1).join(' › ') : option.path ? 'Top-level category' : 'Root · no category'}{option.disabled ? ' · Deactivated' : ''}</small></span>
+                                    {selected && <Icon name="check" />}
+                                </button>;
+                            })}
+                            {!visibleCategories.length && <p className="quiz-category-notice">No matching categories.</p>}
+                        </div>
+                    </div>}
+                </section>
+                <div className="quiz-editor-field">
                     <h3 style={{ margin: "0 0 4px" }}>Quiz name</h3>
                     <input style={{ width: "100%", boxSizing: "border-box" }} value={quizName} onChange={(e) => setQuizName(e.target.value)} />
                 </div>
 
-                <div>
+                <div className="quiz-editor-field">
                     <h3 style={{ margin: "0 0 4px" }}>Question type</h3>
                     <select style={{ width: "100%" }} value={questionType} onChange={(e) => setQuestionType(e.target.value)}>
                         {QUESTION_TYPES.map((type) => (
@@ -137,7 +181,8 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                     </select>
                 </div>
 
-                <div>
+                <div className="quiz-editor-field quiz-editor-question">
+                    <h3>Question</h3>
                     <textarea
                         style={{ height: "15vh", width: "100%", boxSizing: "border-box", resize: "vertical" }}
                         value={question}
@@ -146,46 +191,19 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                 </div>
 
                 {questionType === 'Question + Image' && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                        <div
-                            onClick={() => setPickTarget('question')}
-                            style={{
-                                width: "100%",
-                                maxWidth: "300px",
-                                height: "20vh",
-                                border: "1px solid #ccc",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                cursor: "pointer",
-                                overflow: "hidden",
-                                margin: "0 auto",
-                            }}
-                        >
-                            {questionImage ? (
-                                <img
-                                    src={resolveImageSrc(questionImage, externalBasePath)}
-                                    alt="Question"
-                                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                                />
-                            ) : (
-                                <span style={{ color: "white", opacity: 0.7 }}>Tap to set image</span>
-                            )}
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column" }}>
-                            <label style={{ fontSize: "0.9rem", marginBottom: "4px" }}>Web search query (optional)</label>
-                            <input
-                                style={{ width: "100%", boxSizing: "border-box" }}
-                                value={webSearch}
-                                onChange={(e) => setWebSearch(e.target.value)}
-                                placeholder="Enter terms to search for alternative images"
-                            />
-                            <small style={{ color: "#666" }}>If specified, this query will be used to search the web for alternative pictures for the quiz.</small>
+                    <div className="quiz-editor-field quiz-editor-media">
+                        <button className="quiz-editor-image-picker" style={{height:'20vh',width:'100%',maxWidth:300,padding:0}} onClick={() => setPickTarget('question')}>
+                            {questionImage ? <StoredImage path={questionImage} externalBasePath={externalBasePath} fallbackName={quizName} alt="Question" style={{width:'100%',height:'100%',objectFit:'contain'}} /> : 'Choose an image'}
+                        </button>
+                        <div className="quiz-editor-search-field">
+                            <label>Web search query (optional)</label>
+                            <input value={webSearch} onChange={event => setWebSearch(event.target.value)} placeholder="Enter terms to search for alternative images" />
+                            <small>Search for alternative pictures to swipe through while answering.</small>
                         </div>
                     </div>
                 )}
 
-                <div>
+                <div className="quiz-editor-field">
                     <h3 style={{ margin: "0 0 4px" }}>Answer type</h3>
                     <select style={{ width: "100%" }} value={answerType} onChange={(e) => setAnswerType(e.target.value)}>
                         {ANSWER_TYPES.map((type) => (
@@ -195,26 +213,22 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                 </div>
 
                 {answerType === 'Input' && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                        <select value={inputAnswerType} onChange={(e) => setInputAnswerType(e.target.value)}>
-                            {INPUT_ANSWER_TYPES.map((type) => (
-                                <option key={type} value={type}>{type}</option>
-                            ))}
-                        </select>
+                    <div className="quiz-editor-field quiz-editor-answers quiz-editor-input-answer">
                         <input
                             style={{ width: "100%", boxSizing: "border-box" }}
-                            type={inputAnswerType === 'Number' ? 'number' : 'text'}
+                            type="text"
                             value={inputAnswer}
                             onChange={(e) => setInputAnswer(e.target.value)}
                             placeholder="Correct answer"
                         />
+                        <small className="quiz-editor-input-help">The answer keyboard is selected automatically for text, numbers, and dates.</small>
                     </div>
                 )}
 
                 {answerType === 'Text select' && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                    <div className="quiz-editor-field quiz-editor-answers">
                         {answers.map((answer, index) => (
-                            <div key={index} style={{ display: "flex", gap: "5px", alignItems: "center" }}>
+                            <div className="quiz-editor-answer-row" key={index}>
                                 <input
                                     type="radio"
                                     name="correctAnswer"
@@ -234,9 +248,9 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                 )}
 
                 {answerType === 'Image select' && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                    <div className="quiz-editor-field quiz-editor-answers">
                         {answers.map((answer, index) => (
-                            <div key={index} style={{ display: "flex", gap: "5px", alignItems: "center" }}>
+                            <div className="quiz-editor-answer-row" key={index}>
                                 <input
                                     type="radio"
                                     name="correctAnswer"
@@ -244,6 +258,7 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                                     onChange={() => handleAnswerCorrectChange(index)}
                                 />
                                 <div
+                                    className="quiz-editor-answer-image"
                                     onClick={() => setPickTarget(index)}
                                     style={{
                                         width: "60px",
@@ -258,8 +273,10 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                                     }}
                                 >
                                     {answer.image ? (
-                                        <img
-                                            src={resolveImageSrc(answer.image, externalBasePath)}
+                                        <StoredImage
+                                            path={answer.image}
+                                            externalBasePath={externalBasePath}
+                                            fallbackName={answer.text}
                                             alt="Answer"
                                             style={{ width: "100%", height: "100%", objectFit: "cover" }}
                                         />
@@ -280,30 +297,23 @@ export default function QuizPage({ initialQuiz = null, defaultCategory, external
                 )}
 
                 {answerType !== 'Input' && (
-                    <div style={{ gap: "30px", display: "flex", justifyContent: "center" }}>
+                    <div className="quiz-editor-answer-controls">
                         <button onClick={handleClearAnswers}>Clear answers</button>
                         <button onClick={handleAddAnswer}>Add answer</button>
                     </div>
                 )}
 
-                <div>
-                    <select disabled value={category} style={{ width: "100%" }}>
-                        <option value={category}>{category || 'General knowledge'}</option>
-                    </select>
-                </div>
+                {saveError && <div className="quiz-editor-save-error" role="alert">{saveError}</div>}
             </div>
 
-            <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "space-between", gap: "10px", padding: "10px" }}>
-                <button style={{ backgroundColor: "#888", height: "6vh", flex: 1 }} onClick={onCancel}>
-                    Cancel
-                </button>
+            <div className="quiz-editor-actions">
                 {initialQuiz && onDelete && (
-                    <button style={{ backgroundColor: "red", height: "6vh", flex: 1 }} onClick={handleDelete}>
-                        Delete
+                    <button className="button-danger button-with-icon" disabled={isSaving} onClick={handleDelete}>
+                        <Icon name="trash" /> Delete
                     </button>
                 )}
-                <button style={{ backgroundColor: "green", height: "6vh", flex: 1 }} onClick={handleSubmit}>
-                    {initialQuiz ? 'Save' : 'Create'}
+                <button className="button-primary" disabled={isSaving} onClick={() => void handleSubmit()}>
+                    {isSaving ? 'Saving…' : isMoving ? 'Save & move' : initialQuiz ? 'Save' : 'Create'}
                 </button>
             </div>
         </div>

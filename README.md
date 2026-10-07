@@ -17,6 +17,8 @@ The app includes:
 - AI Grader: select private-server grading online or local model inference offline. Both use the selected Gemma 4 E4B model.
 - Image Library: browse external image folders, import photos, create folders, rename/delete assets, and export/import data.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.
+- Category exclusions: select categories and deactivate them to keep their entire branches out of parent selections. Reactivate them when needed.
+- Quiz moves: change a quiz’s category in the editor with a searchable hierarchy and full breadcrumb path. Saving moves the stored quiz and preserves its learning history.
 - Sound effects: correct/wrong feedback, quiz completion, taps and selections, with persistent mute and volume controls in Settings. Sounds work offline.
 - Quiz reminders: native daily notifications return until a quiz is completed, followed by one optional extra-quiz prompt.
 
@@ -67,6 +69,8 @@ npx cap run android
 - `docs/grader-speed-2026-10-01.md` - OnePlus GPU/CPU measurements and background grading preparation
 - `docs/grading-modes-2026-10-03.md` - online/offline setup, server deployment, measured response times, and phone verification
 - `docs/gpu-lifetime-2026-10-03.md` - foreground sessions, GPU release, and shared server verification
+- `docs/category-exclusions-sounds-2026-10-03.md` - category activation, sound controls, phone checks, and deployment
+- `docs/quiz-moves-2026-10-06.md` - quiz moves, destination safeguards, editor checks, and APK installation
 - `capacitor.config.ts` - Capacitor application configuration
 
 ## Notes
