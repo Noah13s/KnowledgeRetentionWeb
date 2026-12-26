@@ -19,7 +19,11 @@ The app includes:
 - Web images: preview Wikimedia Commons results in the quiz editor, choose a reviewed random photo set, and swipe through preloaded views while answering. Image choices have their own queries.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.
 - Category exclusions: select categories and deactivate them to keep their entire branches out of parent selections. Reactivate them when needed.
+- Smart shuffle: mix about 20% introductory quizzes with 80% reviews, prioritise due reviews, and lengthen review gaps after spaced successes. Eligible mistakes return automatically, with a separate retry score. New quizzes never need to catch up to older lifetime totals.
+- Choice feedback: shuffled text/image options, clearly labelled correct and incorrect choices, and optional saved explanations. Learning history distinguishes formats, retries and revealed answers.
+- List answers: one numbered entry per expected element, conservative automatic detection of existing lists, and an explicit list/single layout in the quiz editor. Lists are submitted together in one grading call.
 - Quiz moves: change a quiz’s category in the editor with a searchable hierarchy and full breadcrumb path. Saving moves the stored quiz and preserves its learning history.
+- Quiz validation: required questions and answers, complete and distinct choices, exactly one correct option, and valid image configuration, with inline feedback before saving.
 - Sound effects: correct/wrong feedback, quiz completion, taps and selections, with persistent mute and volume controls in Settings. Sounds work offline.
 - Quiz reminders: native daily notifications return until a quiz is completed, followed by one optional extra-quiz prompt.
 
@@ -73,12 +77,16 @@ npx cap run android
 - `docs/category-exclusions-sounds-2026-10-03.md` - category activation, sound controls, phone checks, and deployment
 - `docs/quiz-moves-2026-10-06.md` - quiz moves, destination safeguards, editor checks, and APK installation
 - `docs/web-images-2026-10-07.md` - photo search, reviewed random images, preloading, provider limitations and APK installation
+- `docs/quiz-validation-2026-10-12.md` - creation/editing validation, storage safeguards and connected-phone checks
+- `docs/spaced-shuffle-2026-10-15.md` - spaced selection, attempt context, bounded retries, feedback and compatibility
+- `docs/list-input-2026-10-16.md` - list entry UI, editor configuration, validation and compatibility
 - `capacitor.config.ts` - Capacitor application configuration
 
 ## Notes
 
 - Select the grading mode in Settings. Offline mode requires a downloaded device model; online mode requires your private server access key. The key is provisioned on the connected phone and is never bundled into the APK or website.
-- Google Drive backup requires signing in with the configured Google OAuth client.
+- In **Images → Data & backup**, **Back up now** saves an incremental snapshot to Google Drive. The first run uploads the library. Later runs check file contents and upload new or changed files. An interrupted run can reuse completed uploads.
+- **Restore backup** verifies a snapshot before replacing matching files and learning history. Other local files are kept. If no incremental snapshot exists, the app can restore the previous ZIP backup.
 - External files are stored using Capacitor's `Filesystem` API under the device's external storage directory.
 
 ## Useful commands

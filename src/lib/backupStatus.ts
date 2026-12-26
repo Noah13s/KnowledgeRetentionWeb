@@ -7,6 +7,11 @@ export interface BackupStatus {
 const STORAGE_KEY = 'knowledgeRetention.backupStatus.v1';
 const CHANGE_EVENT = 'backup-status-change';
 const DEFAULT_STATUS: BackupStatus = { needsBackup: true, lastBackupAt: null, archiveSizeBytes: null };
+let revision = 0;
+
+export function getBackupRevision(): number {
+    return revision;
+}
 
 export function getBackupStatus(): BackupStatus {
     try {
@@ -30,6 +35,7 @@ function saveBackupStatus(status: BackupStatus): void {
 }
 
 export function markBackupNeeded(): void {
+    revision++;
     const current = getBackupStatus();
     if (current.needsBackup) return;
     saveBackupStatus({ ...current, needsBackup: true });

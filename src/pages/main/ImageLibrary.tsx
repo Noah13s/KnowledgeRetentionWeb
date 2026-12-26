@@ -3,7 +3,7 @@ import GridList from "../../components/GridList";
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { App as CapacitorApp } from '@capacitor/app';
 import './ImageLibrary.css';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { resetPersistentState, usePersistentState } from '../../lib/usePersistentState';
 import PromptModal from '../../components/PromptModal';
 import { SocialLogin } from '@capgo/capacitor-social-login';
@@ -12,8 +12,9 @@ import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
 import { showToast } from '../../lib/toast';
 import { getBackupStatus, markBackupCurrent, markBackupNeeded, subscribeBackupStatus } from '../../lib/backupStatus';
-import { exportQuizHistoryJson, importQuizHistoryJson } from '../../lib/quizStats';
+import { importQuizHistoryJson } from '../../lib/quizStats';
 import { invalidateCategoriesJsonCache, invalidateQuizFilesCache, loadCategoriesJson, loadQuizJsonFiles } from '../../lib/quizFiles';
+import { backUpToDrive, restoreDriveBackup, isBackupPath } from '../../lib/driveBackup';
 import { ensureAppDataDirectories } from '../../lib/appData';
 import { invalidateStoredImageIndex, normalizeStoredImageData, resolveStoredImageSource } from '../../lib/storedFiles';
 
@@ -270,101 +271,6 @@ async function downloadZipFromDrive(accessToken: string): Promise<DriveBackupDow
     );
 }
 
-function uint8ArrayToBase64(bytes: Uint8Array): string {
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-    }
-    return btoa(binary);
-}
-
-function backupArchiveSize(archive: string | Uint8Array<ArrayBuffer>): number {
-    if (archive instanceof Uint8Array) return archive.byteLength;
-    const padding = archive.endsWith('==') ? 2 : archive.endsWith('=') ? 1 : 0;
-    return Math.max(0, Math.floor((archive.length * 3) / 4) - padding);
-}
-
-function base64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
-    const binary = atob(base64);
-    const buffer = new ArrayBuffer(binary.length);
-    const bytes = new Uint8Array(buffer);
-    for (let index = 0; index < binary.length; index += 1) {
-        bytes[index] = binary.charCodeAt(index);
-    }
-    return bytes;
-}
-
-async function uploadZipToDrive(
-    accessToken: string,
-    archive: string | Uint8Array<ArrayBuffer>,
-): Promise<void> {
-    const url = `https://www.googleapis.com/upload/drive/v3/files/${GOOGLE_DRIVE_FILE_ID}?uploadType=media`;
-    const headers = {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/zip',
-    };
-
-    if (Capacitor.isNativePlatform()) {
-        const base64 = typeof archive === 'string' ? archive : uint8ArrayToBase64(archive);
-        const response = await CapacitorHttp.patch({
-            url,
-            headers,
-            data: base64,
-            dataType: 'file',
-            responseType: 'text',
-        });
-        if (response.status < 200 || response.status >= 300) {
-            throw new Error(`Drive upload failed (${response.status}): ${String(response.data)}`);
-        }
-        return;
-    }
-
-    const bytes = typeof archive === 'string' ? base64ToUint8Array(archive) : archive;
-    const blob = new Blob([bytes], { type: "application/zip" });
-    const response = await fetch(
-        url,
-        {
-            method: 'PATCH',
-            headers,
-            body: blob,
-        }
-    );
-    if (!response.ok) {
-        throw new Error(`Drive upload failed (${response.status}): ${await response.text()}`);
-    }
-}
-
-// Recursively reads a directory under Directory.External and returns
-// every file found, with paths relative to the External root.
-async function readDirRecursive(
-    path: string,
-    encoding?: Encoding,
-): Promise<{ path: string; data: string; base64: boolean }[]> {
-    const collected: { path: string; data: string; base64: boolean }[] = [];
-    let dir;
-    try {
-        dir = await Filesystem.readdir({ path, directory: Directory.External });
-    } catch (e) {
-        console.warn(`Skipping "${path}" (not found):`, e);
-        return collected;
-    }
-    for (const entry of dir.files) {
-        const entryPath = `${path}/${entry.name}`;
-        if (entry.type === "directory") {
-            collected.push(...(await readDirRecursive(entryPath, encoding)));
-        } else {
-            const fileRes = await Filesystem.readFile({
-                path: entryPath,
-                directory: Directory.External,
-                encoding,
-            });
-            collected.push({ path: entryPath, data: fileRes.data as string, base64: encoding === undefined });
-        }
-    }
-    return collected;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
@@ -480,8 +386,9 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
     // Picker's picked file is intentionally NOT persisted globally — it's tied
     // to one picking session (see reset in handlePickerCancel/handlePickerOpen)
     const [pickedPath, setPickedPath] = usePersistentState<string | null>('imageLibrary.pickedPath', null);
-    const [isExporting, setIsExporting] = useState(false);
-    const [isImporting, setIsImporting] = useState(false);
+    const [isExporting, setIsExporting] = usePersistentState('driveBackup.uploading', false);
+    const [isImporting, setIsImporting] = usePersistentState('driveBackup.restoring', false);
+    const [backupProgress, setBackupProgress] = usePersistentState('driveBackup.progress', '');
     const [isLoadingImages, setIsLoadingImages] = useState(true);
     const [backupStatus, setBackupStatus] = useState(getBackupStatus);
     const [imageUsage, setImageUsage] = useState<ImageUsageMap>({});
@@ -948,43 +855,17 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
         if (isExporting || isImporting) return;
         setIsExporting(true);
         try {
-            const zip = new JSZip();
-
-            const [imageFiles, quizFiles] = await Promise.all([
-                readDirRecursive("images"),
-                readDirRecursive("quizzes", Encoding.UTF8),
-            ]);
-            for (const f of [...imageFiles, ...quizFiles]) {
-                zip.file(f.path, f.data, { base64: f.base64 });
-            }
-
-            try {
-                const categoriesRes = await Filesystem.readFile({
-                    path: "categories.json",
-                    directory: Directory.External,
-                    encoding: Encoding.UTF8,
-                });
-                zip.file("categories.json", categoriesRes.data as string);
-            } catch (e) {
-                console.warn("categories.json not found, skipping it in the export:", e);
-            }
-
-            zip.file("learning-history.json", exportQuizHistoryJson());
-
-            const zipArchive = Capacitor.isNativePlatform()
-                ? await zip.generateAsync({ type: 'base64' })
-                : new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
-            const archiveSizeBytes = backupArchiveSize(zipArchive);
+            setBackupProgress('Connecting to Drive…');
             const accessToken = await getGoogleAccessToken();
-            await uploadZipToDrive(accessToken, zipArchive);
-
-            markBackupCurrent(archiveSizeBytes);
-            showToast(`Backup uploaded · ${formatBytes(archiveSizeBytes)}`);
+            const result = await backUpToDrive(accessToken, (done, total) => setBackupProgress(`${done} of ${total} files checked`));
+            if (result.current) markBackupCurrent(result.totalBytes);
+            showToast(result.uploaded ? `Backup saved · ${formatBytes(result.uploadedBytes)} uploaded` : 'Backup saved · no file uploads');
         } catch (e) {
             console.error("Export failed:", e);
             const message = e instanceof Error ? e.message : String(e);
             alert(`Failed to export data: ${message}`);
         } finally {
+            setBackupProgress('');
             setIsExporting(false);
         }
     }
@@ -992,22 +873,30 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
     async function handleImportAll() {
         if (isExporting || isImporting) return;
         const confirmImport = window.confirm(
-            "This will overwrite your local images, quizzes, and categories with the version stored on Google Drive. Continue?"
+            "Restore from Google Drive? Matching files and learning history will be replaced. Other local files will be kept."
         );
         if (!confirmImport) return;
 
         setIsImporting(true);
         try {
+            setBackupProgress('Connecting to Drive…');
             const accessToken = await getGoogleAccessToken();
+            const restored = await restoreDriveBackup(accessToken, (done, total) => setBackupProgress(`${done} of ${total} files checked`));
+            if (restored) {
+                await reloadAfterRestore();
+                if (restored.hasLocalExtras) markBackupNeeded();
+                else markBackupCurrent(restored.totalBytes);
+                showToast(`${restored.files} files restored`);
+                return;
+            }
+            setBackupProgress('Reading previous ZIP backup…');
             const backup = await downloadZipFromDrive(accessToken);
             const zip = await JSZip.loadAsync(backup.data);
 
             const dataEntries = Object.values(zip.files).filter((entry) => {
                 if (entry.dir) return false;
-                return entry.name === 'categories.json'
-                    || entry.name === 'learning-history.json'
-                    || entry.name.startsWith('images/')
-                    || entry.name.startsWith('quizzes/');
+                if (entry.unsafeOriginalName && !isBackupPath(entry.unsafeOriginalName)) return false;
+                return isBackupPath(entry.name);
             });
             if (dataEntries.length === 0) {
                 throw new Error('The backup ZIP does not contain any Knowledge Retention data.');
@@ -1047,30 +936,8 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
             }
             if (learningHistory !== null) importQuizHistoryJson(learningHistory);
 
-            cancelSelection();
-            setPickedPath(null);
-            invalidateStoredImageIndex();
-            invalidateQuizImageUsageCache();
-            invalidateCategoriesJsonCache();
-            invalidateQuizFilesCache();
-            [
-                'categoryEditor.externalBasePath',
-                'categoryEditor.categories',
-                'categoryEditor.quizzes',
-                'categoryEditor.availableQuizzes',
-                'categoryEditor.categoryPath',
-                'categoryEditor.addedCategoryIds',
-                'categoryEditor.hasLoaded',
-            ].forEach(resetPersistentState);
-            setCurrentPath('images');
-            const [categoriesData, quizFiles, usage] = await Promise.all([
-                loadCategoriesJson(),
-                loadQuizJsonFiles(),
-                loadQuizImageUsage(),
-            ]);
-            await loadImages('images');
-            setImageUsage(usage);
-            markBackupCurrent(backup.data.byteLength);
+            const { categoriesData, quizFiles } = await reloadAfterRestore();
+            markBackupNeeded();
             const categoryCount = Array.isArray((categoriesData as { categories?: unknown[] })?.categories)
                 ? (categoriesData as { categories: unknown[] }).categories.length
                 : 0;
@@ -1088,10 +955,32 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
             const message = e instanceof Error ? e.message : String(e);
             alert(`Failed to import data: ${message}`);
         } finally {
+            setBackupProgress('');
             setIsImporting(false);
         }
     }
 
+
+    async function reloadAfterRestore() {
+        cancelSelection();
+        setPickedPath(null);
+        invalidateStoredImageIndex();
+        invalidateQuizImageUsageCache();
+        invalidateCategoriesJsonCache();
+        invalidateQuizFilesCache();
+        [
+            'categoryEditor.externalBasePath', 'categoryEditor.categories', 'categoryEditor.quizzes',
+            'categoryEditor.availableQuizzes', 'categoryEditor.categoryPath',
+            'categoryEditor.addedCategoryIds', 'categoryEditor.hasLoaded',
+        ].forEach(resetPersistentState);
+        setCurrentPath('images');
+        const [categoriesData, quizFiles, usage] = await Promise.all([
+            loadCategoriesJson(), loadQuizJsonFiles(), loadQuizImageUsage(),
+        ]);
+        await loadImages('images');
+        setImageUsage(usage);
+        return { categoriesData, quizFiles };
+    }
 
     const pathLabel = currentPath === 'images'
         ? 'All images'
@@ -1165,9 +1054,6 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
                                 <img className="thumbnail" src={item.image} alt={item.title} />
                                 <span
                                     className={`image-usage-badge ${getImageUsages(item).length > 0 ? 'used' : 'unused'}`}
-                                    title={getImageUsages(item).length > 0
-                                        ? `Used in: ${getImageUsages(item).map((usage) => usage.quizName).join(', ')}`
-                                        : 'Not used in any quiz'}
                                 >
                                     {!usageLoaded ? 'Checking…' : getImageUsages(item).length > 0
                                         ? `Used · ${quizCount(getImageUsages(item))}`
@@ -1188,16 +1074,8 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
                         </span>
                     </summary>
                     <div className="image-backup-actions">
-                        <p>
-                            {backupStatus.needsBackup
-                                ? 'Local changes have not been backed up yet.'
-                                : `Last backed up ${backupStatus.lastBackupAt ? new Date(backupStatus.lastBackupAt).toLocaleString() : 'just now'}.`}
-                            <strong className="image-backup-size">
-                                {backupStatus.archiveSizeBytes !== null
-                                    ? `Archive size: ${formatBytes(backupStatus.archiveSizeBytes)}`
-                                    : 'Archive size available after the next backup or restore.'}
-                            </strong>
-                        </p>
+                        {backupProgress ? <p role="status">{backupProgress}</p>
+                            : backupStatus.lastBackupAt && <p>Last backup {new Date(backupStatus.lastBackupAt).toLocaleString()}</p>}
                         <button className="button-secondary" onClick={handleExportAll} disabled={isExporting || isImporting}>{isExporting ? "Backing up…" : "Back up now"}</button>
                         <button className="button-secondary" onClick={handleImportAll} disabled={isExporting || isImporting}>{isImporting ? "Restoring…" : "Restore backup"}</button>
                     </div>
