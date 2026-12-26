@@ -1,6 +1,9 @@
 import type { Quiz } from '../pages/main/types';
 import { markBackupNeeded } from './backupStatus';
 import type { GradingExample } from './grader';
+import { resolveInputAnswer } from './answerInput';
+import { nextReview, replayReviews, reviewKey } from './quizReview';
+import type { AnswerFormat, QuizReviewState, ReviewStates } from './quizReview';
 
 export type AttemptSource = 'ai' | 'choice' | 'revealed' | 'manual' | 'remembered';
 
@@ -15,6 +18,13 @@ export interface QuizAttempt {
   source: AttemptSource;
   response?: string;
   overridden?: boolean;
+  format?: AnswerFormat;
+  assistance?: 'none' | 'answer';
+  retry?: boolean;
+  sessionId?: string;
+  reference?: string;
+  /** Snapshot permits accurate correction even after older detailed logs are trimmed. */
+  reviewBefore?: QuizReviewState | null;
 }
 
 interface AnswerOverride {
@@ -31,6 +41,7 @@ interface LearningHistory {
   attempts: QuizAttempt[];
   answerOverrides: Record<string, AnswerOverride>;
   answerCounts: Record<string, number>;
+  reviews: ReviewStates;
 }
 
 export interface QuizPerformance {
@@ -52,20 +63,20 @@ const HISTORY_CHANGED_EVENT = 'quiz-history-changed';
 const MAX_ATTEMPTS = 10_000;
 
 function emptyHistory(): LearningHistory {
-  return { version: 1, attempts: [], answerOverrides: {}, answerCounts: {} };
+  return { version: 1, attempts: [], answerOverrides: {}, answerCounts: {}, reviews: {} };
 }
 
 function countsFromAttempts(attempts: QuizAttempt[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const attempt of attempts) {
-    if (typeof attempt.quizKey === 'string' && attempt.source !== 'revealed') {
+    if (typeof attempt.quizKey === 'string' && attempt.source !== 'revealed' && !attempt.retry) {
       counts[attempt.quizKey] = (counts[attempt.quizKey] ?? 0) + 1;
     }
   }
   return counts;
 }
 
-function readHistory(): LearningHistory {
+function readHistory(now = Date.now()): LearningHistory {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyHistory();
@@ -80,6 +91,7 @@ function readHistory(): LearningHistory {
       answerCounts: parsed.answerCounts && typeof parsed.answerCounts === 'object'
         ? parsed.answerCounts
         : countsFromAttempts(attempts),
+      reviews: restoreReviews(parsed.reviews, attempts, now),
     };
   } catch (error) {
     console.warn('Could not read quiz learning history:', error);
@@ -87,13 +99,49 @@ function readHistory(): LearningHistory {
   }
 }
 
-function writeHistory(history: LearningHistory): void {
+function restoreReviews(raw: unknown, attempts: QuizAttempt[], now = Date.now()): ReviewStates {
+  const states = replayReviews(attempts, now);
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [key, value] of Object.entries(raw)) {
+      const state = value as QuizReviewState;
+      if (state && Number.isFinite(Date.parse(state.lastReviewedAt)) && Date.parse(state.lastReviewedAt) <= now &&
+        Number.isFinite(Date.parse(state.dueAt)) && Number.isFinite(state.intervalDays) && state.intervalDays >= 0 && state.intervalDays <= 180 &&
+        Number.isInteger(state.successfulDays) && state.successfulDays >= 0 && Number.isInteger(state.lapses) && state.lapses >= 0 &&
+        (!state.lastSuccessAt || Number.isFinite(Date.parse(state.lastSuccessAt)))) states[key] = state;
+    }
+  }
+  return states;
+}
+
+function quizFormat(quiz: Quiz): AnswerFormat | undefined {
+  return ['Input', 'Text select', 'Image select'].includes(quiz.answerType) ? quiz.answerType as AnswerFormat : undefined;
+}
+
+function quizReference(quiz: Quiz): string {
+  if (quiz.answerType === 'Input') return JSON.stringify(resolveInputAnswer(quiz).reference.trim());
+  const correct = (Array.isArray(quiz.answers) ? quiz.answers : []).filter((value): value is Record<string, unknown> =>
+    !!value && typeof value === 'object' && 'correct' in value && (value.correct === true || value.correct === 1 || value.correct === 'true'));
+  return JSON.stringify(correct.map(answer => [answer.text ?? '', answer.image ?? '', answer.webSearch ?? '']));
+}
+
+function currentReview(history: LearningHistory, quiz: Quiz): QuizReviewState | undefined {
+  const state = history.reviews[reviewKey(getQuizStatsKey(quiz), quizFormat(quiz))];
+  return state && (!state.reference || state.reference === quizReference(quiz)) ? state : undefined;
+}
+
+function writeHistory(history: LearningHistory, strict = false): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    } catch (error) {
+        if (strict) throw error;
+        console.warn('Could not save quiz learning history:', error);
+        return;
+    }
+    try {
     markBackupNeeded();
     window.dispatchEvent(new Event(HISTORY_CHANGED_EVENT));
   } catch (error) {
-    console.warn('Could not save quiz learning history:', error);
+        console.warn('Could not update quiz history status:', error);
   }
 }
 
@@ -141,6 +189,14 @@ export function moveQuizHistory(original: Quiz, updated: Quiz): void {
     return { ...attempt, quizKey: after, quizName: updated.quizName, category: updated.category ?? '' };
   });
   if (before !== after) {
+    for (const format of ['Input', 'Text select', 'Image select', undefined] as const) {
+      const oldKey = reviewKey(before, format), newKey = reviewKey(after, format);
+      if (history.reviews[oldKey]) {
+        history.reviews[newKey] = history.reviews[oldKey];
+        delete history.reviews[oldKey];
+        changed = true;
+      }
+    }
     if (Object.hasOwn(history.answerCounts, before)) {
       history.answerCounts[after] = (history.answerCounts[after] ?? 0) + history.answerCounts[before];
       delete history.answerCounts[before];
@@ -166,7 +222,7 @@ export function getRememberedGrade(quiz: Quiz, response: string): boolean | null
   const quizKey = getQuizStatsKey(quiz);
   const override = readHistory().answerOverrides[getOverrideKey(quizKey, normalized)];
   if (!override || override.normalizedResponse !== normalized ||
-    (override.reference !== undefined && override.reference !== quiz.inputAnswer)) return null;
+    (override.reference !== undefined && override.reference !== resolveInputAnswer(quiz).reference)) return null;
   // Legacy history folded command option case. Do not reuse that ambiguous key.
   if (/\b(?:command|commande|bash|cmd)\b/i.test(quiz.question) && override.response !== response.trim()) return null;
   return override.correct;
@@ -177,7 +233,7 @@ export function getQuizGradingExamples(quiz: Quiz): GradingExample[] {
   const key = getQuizStatsKey(quiz);
   return Object.values(readHistory().answerOverrides)
     .filter(override => override.quizKey === key && override.normalizedResponse && typeof override.correct === 'boolean' &&
-      (override.reference === undefined || override.reference === quiz.inputAnswer) &&
+      (override.reference === undefined || override.reference === resolveInputAnswer(quiz).reference) &&
       (!/\b(?:command|commande|bash|cmd)\b/i.test(quiz.question) || override.response !== undefined))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6)
@@ -189,6 +245,7 @@ export function recordQuizAttempt(
   correct: boolean,
   source: AttemptSource,
   response?: string,
+  context: { assistance?: 'none' | 'answer'; retry?: boolean; sessionId?: string } = {},
 ): string {
   const history = readHistory();
   const attempt: QuizAttempt = {
@@ -201,9 +258,16 @@ export function recordQuizAttempt(
     correct,
     source,
     response: response?.trim() || undefined,
+    format: quizFormat(quiz),
+    assistance: source === 'revealed' ? 'answer' : context.assistance ?? 'none',
+    retry: context.retry ?? false,
+    sessionId: context.sessionId,
+    reference: quizReference(quiz),
+    reviewBefore: currentReview(history, quiz) ?? null,
   };
+  history.reviews[reviewKey(attempt.quizKey, attempt.format)] = nextReview(attempt.reviewBefore ?? undefined, attempt);
   history.attempts = [...history.attempts, attempt].slice(-MAX_ATTEMPTS);
-  if (source !== 'revealed') {
+  if (source !== 'revealed' && !attempt.retry) {
     history.answerCounts[attempt.quizKey] = (history.answerCounts[attempt.quizKey] ?? 0) + 1;
   }
   writeHistory(history);
@@ -223,6 +287,19 @@ export function overrideQuizAttempt(
       : attempt
   ));
 
+  const corrected = history.attempts.find(attempt => attempt.id === attemptId);
+  if (corrected) {
+    const stateKey = reviewKey(corrected.quizKey, corrected.format);
+    const events = history.attempts.filter(attempt => reviewKey(attempt.quizKey, attempt.format) === stateKey)
+      .sort((a, b) => Date.parse(a.answeredAt) - Date.parse(b.answeredAt));
+    let state = events[0]?.reviewBefore ?? undefined;
+    for (const event of events) {
+      event.reviewBefore = state ?? null;
+      state = nextReview(state, event);
+    }
+    if (state) history.reviews[stateKey] = state;
+  }
+
   const normalized = normalizeResponse(response);
   if (normalized) {
     const quizKey = getQuizStatsKey(quiz);
@@ -231,7 +308,7 @@ export function overrideQuizAttempt(
       normalizedResponse: normalized,
       correct,
       updatedAt: new Date().toISOString(),
-      reference: quiz.inputAnswer,
+      reference: resolveInputAnswer(quiz).reference,
       response: response.trim(),
     };
   }
@@ -250,7 +327,7 @@ export function exportQuizHistoryJson(): string {
   return JSON.stringify(readHistory(), null, 2);
 }
 
-export function importQuizHistoryJson(raw: string): void {
+export function importQuizHistoryJson(raw: string, options: { strict?: boolean } = {}): void {
   const parsed = JSON.parse(raw) as Partial<LearningHistory>;
   const attempts = Array.isArray(parsed.attempts) ? parsed.attempts : [];
   const history: LearningHistory = {
@@ -262,8 +339,9 @@ export function importQuizHistoryJson(raw: string): void {
     answerCounts: parsed.answerCounts && typeof parsed.answerCounts === 'object'
       ? parsed.answerCounts
       : countsFromAttempts(attempts),
+    reviews: restoreReviews(parsed.reviews, attempts),
   };
-  writeHistory(history);
+  writeHistory(history, options.strict);
 }
 
 export function getQuizPerformance(attempts = getQuizAttempts()): QuizPerformance[] {
@@ -300,8 +378,8 @@ export function getQuizPerformance(attempts = getQuizAttempts()): QuizPerformanc
 
 function selectionWeight(quiz: Quiz, performanceByKey: Map<string, QuizPerformance>, now: number): number {
   const performance = performanceByKey.get(getQuizStatsKey(quiz));
-  // Never-seen quizzes are overdue by definition and should enter the rotation
-  // early without always displacing material the learner is actively missing.
+  // No retained outcomes: use a moderate weight. The separate introductory
+  // quota keeps unseen material from displacing the whole review pool.
   if (!performance) return 10;
 
   const wrongRate = performance.attempts > 0 ? performance.wrong / performance.attempts : 0;
@@ -320,26 +398,74 @@ function selectionWeight(quiz: Quiz, performanceByKey: Map<string, QuizPerforman
   return Math.max(0.15, difficulty * overdue);
 }
 
-export function prioritizeDifficultQuizzes(quizzes: Quiz[]): Quiz[] {
-  const answerCounts = getQuizAnswerCounts();
-  const performanceByKey = new Map(
-    getQuizPerformance().map((performance) => [performance.quizKey, performance]),
-  );
-  const now = Date.now();
+const INTRODUCTORY_ANSWERS = 3;
+const NEW_QUIZ_SHARE = 0.2;
+const RECENT_PRACTICE_MS = 14 * 86_400_000;
+const PERFORMANCE_WINDOW = 8;
 
-  // The lifetime answer count is the primary sort key. Randomized weighting
-  // only breaks ties, so an unseen quiz cannot be displaced by a repeated one.
-  return quizzes
-    .map((quiz) => {
-      const weight = selectionWeight(quiz, performanceByKey, now);
-      return {
-        quiz,
-        count: answerCounts[getQuizStatsKey(quiz)] ?? 0,
-        priority: -Math.log(Math.max(Number.EPSILON, Math.random())) / weight,
-      };
-    })
-    .sort((a, b) => a.count - b.count || a.priority - b.priority)
-    .map(({ quiz }) => quiz);
+/** The requested batch mixes introductory practice with reviews, without lifetime catch-up. */
+export function prioritizeDifficultQuizzes(
+  quizzes: Quiz[],
+  batchSize = quizzes.length,
+  options: { now?: number; random?: () => number } = {},
+): Quiz[] {
+  const now = options.now ?? Date.now();
+  const history = readHistory(now);
+  const random = options.random ?? Math.random;
+  const count = Math.max(0, Math.min(quizzes.length, Number.isFinite(batchSize) ? Math.floor(batchSize) : quizzes.length));
+  if (!count) return [...quizzes];
+  const recentCounts = new Map<string, number>();
+  const recentPerformance: QuizAttempt[] = [];
+  const performanceCounts = new Map<string, number>();
+  const formatByKey = new Map(quizzes.map(quiz => [getQuizStatsKey(quiz), quizFormat(quiz)]));
+  const dated = history.attempts
+    .map(attempt => ({ attempt, date: Date.parse(attempt.answeredAt) }))
+    .filter(({ date }) => Number.isFinite(date) && date <= now)
+    .sort((a, b) => b.date - a.date);
+  for (const { attempt, date } of dated) {
+    if (now - date <= RECENT_PRACTICE_MS) {
+      recentCounts.set(attempt.quizKey, (recentCounts.get(attempt.quizKey) ?? 0) + 1);
+    }
+    if (attempt.retry || (attempt.format && attempt.format !== formatByKey.get(attempt.quizKey))) continue;
+    const included = performanceCounts.get(attempt.quizKey) ?? 0;
+    if (included < PERFORMANCE_WINDOW) {
+      recentPerformance.push(attempt);
+      performanceCounts.set(attempt.quizKey, included + 1);
+    }
+  }
+  const performanceByKey = new Map(
+    getQuizPerformance(recentPerformance).map(performance => [performance.quizKey, performance]),
+  );
+  const ranked = quizzes.map(quiz => {
+    const key = getQuizStatsKey(quiz);
+    const weight = selectionWeight(quiz, performanceByKey, now) / (1 + (recentCounts.get(key) ?? 0));
+    const draw = Math.max(Number.EPSILON, Math.min(1 - Number.EPSILON, random()));
+    const review = currentReview(history, quiz);
+    const dueAt = review ? Date.parse(review.dueAt) : 0;
+    const due = !review || dueAt <= now;
+    const urgency = !review ? 1 : due
+      ? 1 + Math.min(8, Math.max(0, now - dueAt) / (86_400_000 * Math.max(1, review.intervalDays)))
+      : .1 + .9 * Math.min(1, Math.max(0, now - Date.parse(review.lastSuccessAt ?? review.lastReviewedAt)) / (86_400_000 * Math.max(1, review.intervalDays)));
+    return { quiz, introductory: (history.answerCounts[key] ?? 0) < INTRODUCTORY_ANSWERS,
+      due, priority: -Math.log(draw) / (weight * urgency) };
+  }).sort((a, b) => Number(b.due) - Number(a.due) || a.priority - b.priority);
+  const introductory = ranked.filter(item => item.introductory);
+  const reviews = ranked.filter(item => !item.introductory);
+  // Fractional slots are randomized, so even one-question sessions can introduce
+  // new material. Standard 5/10/15/20 batches have exactly a 20% quota if possible.
+  const target = count * NEW_QUIZ_SHARE;
+  const quota = Math.floor(target) + (target % 1 > 0 && random() < target % 1 ? 1 : 0);
+  const newCount = Math.min(introductory.length, Math.max(quota, count - reviews.length));
+  const selected: Quiz[] = [];
+  let nextNew = 0, nextReview = 0;
+  for (let index = 0; index < count; index++) {
+    const useNew = Math.floor((index + 1) * newCount / count) > Math.floor(index * newCount / count);
+    selected.push(useNew ? introductory[nextNew++].quiz : reviews[nextReview++].quiz);
+  }
+  // Keep the complete ordering for existing callers; only the requested prefix
+  // is the balanced batch. "All" still includes every selected quiz exactly once.
+  const selectedSet = new Set(selected);
+  return [...selected, ...ranked.filter(item => !selectedSet.has(item.quiz)).map(item => item.quiz)];
 }
 
 export function subscribeQuizHistory(listener: () => void): () => void {

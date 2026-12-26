@@ -6,6 +6,14 @@
 .quiz-editor-actions .button-primary { min-width: 130px; }
 .quiz-editor-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .quiz-editor-field > h3 { margin: 0 0 2px !important; }
+.quiz-editor-field > label { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 2px; }
+.quiz-editor-form [aria-invalid="true"] { border-color: var(--danger) !important; }
+.quiz-field-error { margin: 2px 0; font-size: 12px; line-height: 1.45; color: var(--danger); }
+.quiz-validation-summary { grid-column: 1 / -1; padding: 12px; border: 1px solid var(--danger); border-radius: 12px; background: rgba(255,107,120,.08); }
+.quiz-validation-summary strong { font-size: 13px; }
+.quiz-validation-summary ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+.quiz-validation-summary button { min-height: 28px; padding: 2px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--danger); background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.quiz-editor-choice { display: flex; flex-direction: column; gap: 4px; }
 .quiz-editor-question textarea { width: 100%; min-height: 130px; }
 .quiz-editor-media { gap: 10px; }
 .quiz-editor-media label { font-size: 13px; font-weight: 650; }
@@ -20,6 +28,11 @@
 .quiz-editor-search-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .quiz-editor-search-field small { color: var(--muted) !important; line-height: 1.4; }
 .quiz-editor-input-help { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.quiz-editor-input-answer textarea { width: 100%; min-height: 90px; resize: vertical; }
+.quiz-editor-list-item { display: flex; flex-direction: column; gap: 5px; }
+.quiz-editor-list-row { display: flex; gap: 8px; align-items: center; }
+.quiz-editor-list-row input { min-width: 0; flex: 1; width: 100%; }
+.quiz-editor-list-row .icon-button { flex: 0 0 36px; width: 36px; height: 36px; padding: 0; color: var(--danger); }
 .quiz-editor-answers { gap: 8px !important; }
 .quiz-editor-answer-row { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .quiz-editor-answer-row > button { color: var(--danger); background: transparent; }

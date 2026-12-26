@@ -24,6 +24,11 @@ export interface Quiz {
   webImagePool?: ImageSearchResult[];
   answerType: string;
   inputAnswer: string;
+  inputAnswerMode?: 'auto' | 'single' | 'list';
+  /** Authoritative elements for an explicitly configured list answer. */
+  inputAnswerItems?: string[];
+  /** Optional explanation displayed only after answering. */
+  explanation?: string;
   category?: string;
   categoryId?: string;
   answers: unknown[];

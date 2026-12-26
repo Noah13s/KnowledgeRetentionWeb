@@ -156,12 +156,12 @@ export default function AiSettingsPage() {
 
     return (
         <div className="screen settings-screen">
-            <PageHeader title="Settings" subtitle="Sound, reminders and AI grading" />
+            <PageHeader title="Settings" />
             <div className="screen-scroll settings-scroll stack">
                 <section className="card-panel settings-section">
                     <h2 className="section-title">Sound effects</h2>
                     <p className="section-copy">Answer feedback and soft sounds for taps and selections. Works offline.</p>
-                    <label className="settings-row toggle-row" data-sound="none"><span><strong>Enable sounds</strong><small>Uses your device’s media volume.</small></span><input type="checkbox" checked={soundSettings.enabled} onChange={event => {
+                    <label className="settings-row toggle-row" data-sound="none"><span><strong>Enable sounds</strong></span><input type="checkbox" checked={soundSettings.enabled} onChange={event => {
                         const next = { ...soundSettings, enabled: event.target.checked };
                         setSoundSettings(next); setSoundSettingsState(next); if (next.enabled) playSound('tap');
                     }} /></label>
@@ -178,8 +178,8 @@ export default function AiSettingsPage() {
                     <div className="settings-section-heading"><div className="settings-section-icon"><Icon name="quiz" /></div><div><h2 className="section-title">Daily quiz reminder</h2><p className="section-copy">Build a small daily learning habit.</p></div></div>
                     <label className="settings-row toggle-row"><span><strong>Remind me every day</strong><small>{reminderPermission === 'granted' ? 'Notifications allowed' : reminderPermission === 'denied' ? 'Permission denied in Android settings' : 'Permission requested when enabled'}</small></span><input type="checkbox" checked={reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, enabled: event.target.checked })} /></label>
                     {reminderSettings.enabled && reminderPermission !== 'granted' && reminderPermission !== 'unavailable' && <button className="button-primary" onClick={() => void saveReminderSettings(reminderSettings)}>Allow notifications</button>}
-                    <label className="settings-row"><span><strong>First reminder</strong><small>Further nudges arrive two and four hours later.</small></span><input type="time" value={reminderSettings.firstReminderTime} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, firstReminderTime: event.target.value })} /></label>
-                    <label className="settings-row toggle-row"><span><strong>Ask me to do another</strong><small>One follow-up after your first quiz.</small></span><input type="checkbox" checked={reminderSettings.askForAnother} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, askForAnother: event.target.checked })} /></label>
+                    <label className="settings-row"><span><strong>First reminder</strong></span><input type="time" value={reminderSettings.firstReminderTime} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, firstReminderTime: event.target.value })} /></label>
+                    <label className="settings-row toggle-row"><span><strong>Ask me to do another</strong></span><input type="checkbox" checked={reminderSettings.askForAnother} disabled={!reminderSettings.enabled} onChange={(event) => void saveReminderSettings({ ...reminderSettings, askForAnother: event.target.checked })} /></label>
                 </section>
 
                 <section className="card-panel settings-section ai-status-card">
@@ -191,7 +191,6 @@ export default function AiSettingsPage() {
                         <label>Server address<input type="url" autoCapitalize="none" value={config.serverUrl} onChange={event => setConfigState(prev => ({ ...prev, serverUrl: event.target.value }))} /></label>
                         <label>Server access key<input type="password" autoCapitalize="none" autoComplete="off" spellCheck={false} value={config.serverToken} onChange={event => setConfigState(prev => ({ ...prev, serverToken: event.target.value }))} /></label>
                         <button onClick={handleSaveConfig} disabled={isBusy || isTesting}>Save server connection</button>
-                        <small className="muted-help">If the server cannot be reached, grading stops. Choose offline mode to grade locally.</small>
                     </div>}
                     {runtime === 'native' && !status.isModelOnDevice && /Qwen3-4B-Instruct-2507-Q4_K_M\.gguf/i.test(config.modelUrl) && <p className="section-copy">Download the recommended model once (2.5 GB). After setup, answer grading works fully offline.</p>}
                     {runtime === 'native' && !status.isModelOnDevice && config.modelUrl === LITERT_MODEL_URL && <p className="section-copy">Download the recommended Gemma 4 E4B model once (3.66 GB). After setup, answer grading works fully offline.</p>}
@@ -221,9 +220,7 @@ export default function AiSettingsPage() {
                     <label>Question<input value={testQuestion} onChange={(e) => setTestQuestion(e.target.value)} /></label>
                     <div className="settings-field-grid"><label>Expected answer<input autoCapitalize="none" value={testExpected} onChange={(e) => setTestExpected(e.target.value)} /></label><label>Test answer<input autoCapitalize="none" value={testAnswer} onChange={(e) => setTestAnswer(e.target.value)} /></label></div>
                     <button className="button-primary" onClick={handleTest} disabled={isTesting || !status.isLoaded}>{isTesting ? 'Grading…' : 'Run test'}</button>
-                    {!status.isLoaded && <small className="muted-help">Load the model before testing.</small>}
                     {testResult && <div className={`grader-result ${testResult}`}>{testResult === 'correct' ? 'Correct' : testResult === 'wrong' ? 'Wrong' : 'Grading failed'}</div>}
-                    {testStats && <small className="muted-help">{testStats.tokensPredicted !== null ? `${testStats.tokensPredicted} output tokens in ` : ''}{testStats.elapsedMs.toFixed(0)} ms total, including prompt processing</small>}
                     {testStats?.reason && <p className="section-copy">{testStats.reason}</p>}
                 </section>
 
@@ -247,7 +244,6 @@ export default function AiSettingsPage() {
                         {!(runtime === 'native' && /\.litertlm(?:\?|$)/i.test(config.modelUrl)) && <label>Model chat format<select value={config.graderTemplate} onChange={(e) => setConfigState(prev => ({ ...prev, graderTemplate: e.target.value as LlmConfig['graderTemplate'] }))}>
                             <option value="auto">Detect from model name</option><option value="qwen3-instruct">Qwen3 Instruct 2507</option><option value="qwen3">Qwen3</option><option value="gemma3">Gemma 3</option><option value="lfm2">LFM2</option><option value="deepseek">DeepSeek R1</option>
                         </select></label>}
-                        <small className="muted-help">The quiz grader uses deterministic sampling and a fixed output budget for consistent results.</small>
                         <div className="inline-actions"><button className="button-primary" onClick={handleSaveConfig} disabled={isBusy}>Save</button><button className="button-secondary" onClick={handleResetConfig} disabled={isBusy}>Reset defaults</button></div>
                     </div>
                 </details>}

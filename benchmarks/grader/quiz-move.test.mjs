@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import ts from 'typescript';
 async function module(file) {
-    const code = ts.transpileModule(await fs.readFile(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+    let source = await fs.readFile(file, 'utf8');
+    if (file.endsWith('quizStorage.ts')) {
+        const validation = ts.transpileModule(await fs.readFile('src/lib/quizValidation.ts', 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+        source = source.replace("from './quizValidation'", "from 'data:text/javascript;base64," + Buffer.from(validation).toString('base64') + "'");
+    }
+    const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
     return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 }
 const { getQuizCategoryOptions, resolveQuizCategory } = await module('src/lib/quizCategories.ts');
 const { saveQuizToStorage, getQuizStoragePath } = await module('src/lib/quizStorage.ts');
-const original = { quizName: 'Example', categoryId: 'old', category: 'General/Old', question: 'What city?', inputAnswer: 'Paris', storagePath: 'quizzes/legacy.json' };
+const original = { quizName: 'Example', categoryId: 'old', category: 'General/Old', question: 'What city?', questionType:'Question', answerType:'Input', inputAnswer:'Paris', questionImage:'', webSearch:'', answers:[], storagePath:'quizzes/legacy.json' };
 const moved = { ...original, categoryId: 'new', category: 'General/New' };
 const other = { ...original, quizName: 'Neighbor' };
 const identity = quiz => `${quiz.categoryId}::${quiz.quizName}`;
@@ -21,6 +26,12 @@ function fixture(files, fail) {
         remove: async path => { operations.push(['remove', path]); disk.delete(path); fail?.('remove', path); },
     } };
 }
+test('incomplete quizzes are rejected before checking or writing storage', async () => {
+    const f = fixture([]); let checked = false;
+    f.io.exists = async () => { checked = true; return false; };
+    await assert.rejects(saveQuizToStorage([], { ...original, question: ' ', inputAnswer: '' }, null, identity, f.io), /Enter the question/);
+    assert.equal(checked, false); assert.equal(f.operations.length, 0); assert.equal(f.disk.size, 0);
+});
 test('moving a legacy-array quiz writes its destination first and preserves neighbors', async () => {
     const files = [{ path: 'quizzes/legacy.json', data: [original, other] }, { path: 'quizzes/old-copy.json', data: original }];
     const f = fixture(files);

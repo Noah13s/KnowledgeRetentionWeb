@@ -14,7 +14,7 @@
 .category-selection-toolbar { flex-wrap: wrap; }
 .category-selection-toolbar button { min-height: 36px; padding: 6px 9px; font-size: 11px; }
 .category-selection-toolbar .icon-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; }
-.category-browse-toolbar span { flex: 1; color: var(--muted); font-size: 11px; text-align: left; }
+.category-browse-toolbar { justify-content: space-between; }
 .category-browse-toolbar select { width: 80px; min-height: 34px; padding: 5px 8px; font-size: 12px; }
 
 .category-content-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }

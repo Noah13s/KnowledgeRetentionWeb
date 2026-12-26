@@ -40,13 +40,12 @@ export default function Dashboard() {
   useEffect(() => subscribeQuizHistory(() => setSavedAttempts(getQuizAttempts())), []);
 
   const data = useMemo(() => {
-    const attempts = [...savedAttempts].sort((a, b) => a.answeredAt.localeCompare(b.answeredAt));
+    const attempts = savedAttempts.filter(attempt => !attempt.retry && attempt.source !== 'revealed' && attempt.assistance !== 'answer').sort((a, b) => a.answeredAt.localeCompare(b.answeredAt));
     const performance = getQuizPerformance(attempts);
     const totalCorrect = attempts.filter((attempt) => attempt.correct).length;
     const activeDays = new Set(attempts.map((attempt) => dayKey(new Date(attempt.answeredAt))));
     const today = dayKey(new Date());
     const todayAttempts = attempts.filter((attempt) => dayKey(new Date(attempt.answeredAt)) === today);
-    const mastered = performance.filter((quiz) => quiz.attempts >= 3 && quiz.accuracy >= 0.8 && quiz.lastCorrect).length;
     const difficult = performance
       .filter((quiz) => quiz.wrong > 0)
       .sort((a, b) => {
@@ -55,18 +54,6 @@ export default function Dashboard() {
         return b.attempts - a.attempts;
       })
       .slice(0, 6);
-
-    const recent = attempts.slice(-10);
-    const previous = attempts.slice(-20, -10);
-    const recentAccuracy = recent.length > 0
-      ? recent.filter((attempt) => attempt.correct).length / recent.length
-      : null;
-    const previousAccuracy = previous.length > 0
-      ? previous.filter((attempt) => attempt.correct).length / previous.length
-      : null;
-    const trend = recentAccuracy !== null && previousAccuracy !== null
-      ? recentAccuracy - previousAccuracy
-      : null;
 
     const activity = Array.from({ length: 14 }, (_, index) => {
       const date = new Date();
@@ -88,24 +75,21 @@ export default function Dashboard() {
       performance,
       totalCorrect,
       todayAttempts,
-      mastered,
+      quizCount: performance.length,
       difficult,
-      trend,
       activity,
       maxDaily,
       studyStreak: calculateStudyStreak(activeDays),
-      correctedGrades: attempts.filter((attempt) => attempt.overridden).length,
     };
   }, [savedAttempts]);
 
   if (data.attempts.length === 0) {
     return (
       <div className="screen dashboard-screen">
-        <PageHeader title="Progress" subtitle="Your learning at a glance" />
+        <PageHeader title="Progress" />
         <div className="dashboard-empty">
           <div className="dashboard-empty-icon"><Icon name="chart" size={34} /></div>
-          <h2>Your progress starts here</h2>
-          <p>Answer a few quizzes and this dashboard will reveal strengths, difficult topics, streaks, and improvement.</p>
+          <p>No answers yet.</p>
         </div>
       </div>
     );
@@ -116,50 +100,33 @@ export default function Dashboard() {
 
   return (
     <div className="screen dashboard-screen">
-      <PageHeader title="Progress" subtitle={`${data.todayAttempts.length} answered today`} />
+      <PageHeader title="Progress" />
       <main className="dashboard-scroll">
-        <section className="dashboard-hero">
-          <div>
-            <span className="dashboard-eyebrow">Overall accuracy</span>
-            <strong>{percentage(overallAccuracy)}</strong>
-            <span>{data.totalCorrect} good · {data.attempts.length - data.totalCorrect} to revisit</span>
-          </div>
-          <div className="accuracy-ring" style={{ '--accuracy': `${overallAccuracy * 360}deg` } as React.CSSProperties}>
-            <span>{data.attempts.length}</span>
-            <small>answers</small>
-          </div>
-        </section>
-
         <section className="dashboard-stat-grid" aria-label="Learning summary">
           <article className="dashboard-stat-card">
-            <span>Today</span><strong>{todayCorrect}/{data.todayAttempts.length}</strong><small>correct answers</small>
+            <span>Correct today</span><strong>{todayCorrect}/{data.todayAttempts.length}</strong>
           </article>
           <article className="dashboard-stat-card">
-            <span>Study streak</span><strong>{data.studyStreak}</strong><small>{data.studyStreak === 1 ? 'active day' : 'active days'}</small>
+            <span>Study streak</span><strong>{data.studyStreak} <small>{data.studyStreak === 1 ? 'day' : 'days'}</small></strong>
           </article>
           <article className="dashboard-stat-card">
-            <span>Mastered</span><strong>{data.mastered}</strong><small>consistently strong</small>
+            <span>Quizzes answered</span><strong>{data.quizCount}</strong>
           </article>
           <article className="dashboard-stat-card">
-            <span>Corrections</span><strong>{data.correctedGrades}</strong><small>grader taught</small>
+            <span>First attempt accuracy</span><strong>{percentage(overallAccuracy)}</strong>
           </article>
         </section>
 
         <section className="card-panel dashboard-section">
           <div className="dashboard-section-heading">
-            <div><h2>Last 14 days</h2><p>Correct and wrong answers by day</p></div>
-            {data.trend !== null && (
-              <span className={`trend-pill ${data.trend >= 0 ? 'positive' : 'negative'}`}>
-                {data.trend >= 0 ? '↑' : '↓'} {Math.abs(Math.round(data.trend * 100))}%
-              </span>
-            )}
+            <h2>Last 14 days</h2>
           </div>
           <div className="activity-chart" aria-label="Fourteen-day quiz activity">
             {data.activity.map((day, index) => {
               const correctHeight = day.total > 0 ? (day.correct / data.maxDaily) * 100 : 0;
               const wrongHeight = day.total > 0 ? ((day.total - day.correct) / data.maxDaily) * 100 : 0;
               return (
-                <div className="activity-day" key={day.key} title={`${day.total} answered, ${day.correct} correct`}>
+                <div className="activity-day" key={day.key} role="img" aria-label={`${day.key}, ${day.total} answered, ${day.correct} correct`}>
                   <div className="activity-value">{day.total || ''}</div>
                   <div className="activity-bar">
                     <span className="activity-wrong" style={{ height: `${wrongHeight}%` }} />
@@ -170,12 +137,12 @@ export default function Dashboard() {
               );
             })}
           </div>
-          <div className="chart-legend"><span className="correct">Good</span><span className="wrong">Wrong</span></div>
+          <div className="chart-legend"><span className="correct">Correct</span><span className="wrong">Wrong</span></div>
         </section>
 
         <section className="card-panel dashboard-section">
           <div className="dashboard-section-heading">
-            <div><h2>Needs practice</h2><p>Smart shuffle prioritizes difficult and overdue quizzes</p></div>
+            <h2>Needs practice</h2>
           </div>
           {data.difficult.length === 0 ? (
             <div className="dashboard-positive-state"><Icon name="check" /> No difficult quizzes yet.</div>
@@ -200,7 +167,7 @@ export default function Dashboard() {
 
         <section className="card-panel dashboard-section">
           <div className="dashboard-section-heading">
-            <div><h2>Recent answers</h2><p>Your latest results</p></div>
+            <h2>Recent answers</h2>
           </div>
           <div className="recent-answer-list">
             {data.attempts.slice(-6).reverse().map((attempt) => (

@@ -1,11 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import ts from 'typescript';
-
-const source = (await fs.readFile('src/lib/quizStats.ts', 'utf8')).replace("import { markBackupNeeded } from './backupStatus';", 'const markBackupNeeded = () => {};');
-const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-const history = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+import { history } from './load-quiz-stats.mjs';
 function storage() {
   const values = new Map();
   globalThis.window = { localStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) }, dispatchEvent() {} };

@@ -650,10 +650,10 @@ export default function CategoryPage() {
     if (isStartingQuiz) return;
     let list = availableQuizzes.filter(quiz => !excludedCategoryIds.has(getQuizCategoryId(quiz, categories) ?? ''));
     if (!list.length) return;
-    if (randomizeQuizzes) {
-      list = prioritizeDifficultQuizzes(list);
-    }
     const count = quizPlayCount === 'all' ? list.length : Math.min(quizPlayCount, list.length);
+    if (randomizeQuizzes) {
+      list = prioritizeDifficultQuizzes(list, count);
+    }
     const selectedQuizzes = list.slice(0, count);
 
     if (selectedQuizzes.some((quiz) => quiz.answerType === 'Input')) {
@@ -956,7 +956,7 @@ export default function CategoryPage() {
     );
   }
 
-  const categorySubtitle = categoryPath.length > 0 ? categoryPath.join('  /  ') : 'Choose categories for your next quiz';
+  const categorySubtitle = categoryPath.length > 0 ? categoryPath.join('  /  ') : '';
 
   return (
     <div className="screen category-screen">
@@ -992,7 +992,6 @@ export default function CategoryPage() {
         </div>
       ) : (
         <div className="category-browse-toolbar">
-          <span>Open a category to browse it, or use Select to organise several.</span>
           <button className="button-secondary" onClick={() => setIsSelectionMode(true)}>Select</button>
           <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as 'az' | 'za')} aria-label="Sort categories">
             <option value="az">A–Z</option>
@@ -1008,7 +1007,7 @@ export default function CategoryPage() {
             <strong>Loading quizzes…</strong>
           </div>
         ) : currentCategories.length === 0 ? (
-          <div className="empty-state"><strong>No categories here</strong><span>Create a category or add a quiz in this folder.</span></div>
+          <div className="empty-state"><strong>No categories here</strong></div>
         ) : (
         <GridList
           className="category-grid"
@@ -1081,7 +1080,7 @@ export default function CategoryPage() {
           {[5, 10, 15, 20].filter((count) => count < availableQuizzes.length).map((count) => <option key={count} value={count}>{count}</option>)}
           <option value="all">All {availableQuizzes.length > 0 ? `(${availableQuizzes.length})` : ''}</option>
         </select>
-        <button className={`shuffle-toggle ${randomizeQuizzes ? 'active' : ''}`} onClick={() => setRandomizeQuizzes((value) => !value)} aria-pressed={randomizeQuizzes} disabled={availableQuizzes.length === 0} title="Prioritize quizzes answered the fewest times">
+        <button className={`shuffle-toggle ${randomizeQuizzes ? 'active' : ''}`} onClick={() => setRandomizeQuizzes((value) => !value)} aria-label="Smart shuffle" aria-pressed={randomizeQuizzes} disabled={availableQuizzes.length === 0}>
           <Icon name="shuffle" /> <span>Smart shuffle</span>
         </button>
         <button className="button-primary quiz-start-button" disabled={availableQuizzes.length === 0 || isLoadingQuizzes || isStartingQuiz} onClick={() => void startQuiz()}>

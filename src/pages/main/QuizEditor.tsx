@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import ImagePage from './ImageLibrary';
 import type { Category, Quiz } from './types';
 import { getQuizCategoryOptions, resolveQuizCategory, quizCategoryChanged } from '../../lib/quizCategories';
@@ -7,6 +7,10 @@ import Icon from '../../components/Icon';
 import StoredImage from '../../components/StoredImage';
 import WebImageSetup from '../../components/WebImageSetup';
 import { normalizeImageResults } from '../../lib/imageSearch';
+import { validateQuiz } from '../../lib/quizValidation';
+import type { QuizValidationField } from '../../lib/quizValidation';
+import { detectListAnswer, resolveInputAnswer, formatListAnswer } from '../../lib/answerInput';
+import type { InputAnswerMode } from '../../lib/answerInput';
 import './QuizEditor.css';
 
 interface QuizAnswer {
@@ -34,8 +38,11 @@ function normalizeAnswers(raw: unknown): QuizAnswer[] {
     return raw.map((a) => {
         if (typeof a === 'string') return { text: a, image: '', correct: false };
         if (!a || typeof a !== 'object') return { text: '', image: '', correct: false };
-        const answer = a as Partial<QuizAnswer>;
-        return { text: answer.text ?? '', image: answer.image ?? '', correct: !!answer.correct, webSearch: answer.webSearch ?? '' };
+        const answer = a as Record<string, unknown>;
+        return { text: typeof answer.text === 'string' ? answer.text : typeof answer.text === 'number' ? String(answer.text) : '',
+            image: typeof answer.image === 'string' ? answer.image : '',
+            correct: answer.correct === true || answer.correct === 1 || answer.correct === 'true',
+            webSearch: typeof answer.webSearch === 'string' ? answer.webSearch : '' };
     });
 }
 
@@ -52,6 +59,12 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
     const [imagePool, setImagePool] = useState(() => normalizeImageResults(initialQuiz?.webImagePool));
     const [answerType, setAnswerType] = useState(initialQuiz?.answerType ?? ANSWER_TYPES[0]);
     const [inputAnswer, setInputAnswer] = useState(initialQuiz?.inputAnswer ?? '');
+    const [inputAnswerMode, setInputAnswerMode] = useState<InputAnswerMode>(initialQuiz?.inputAnswerMode ?? 'auto');
+    const [inputAnswerItems, setInputAnswerItems] = useState(() => {
+        const initial = resolveInputAnswer(initialQuiz ?? undefined).items;
+        return initial.length >= 2 ? initial : [initialQuiz?.inputAnswer ?? '', ''];
+    });
+    const [explanation, setExplanation] = useState(initialQuiz?.explanation ?? '');
     const [answers, setAnswers] = useState<QuizAnswer[]>(normalizeAnswers(initialQuiz?.answers ?? []));
     const [pickTarget, setPickTarget] = useState<PickTarget | null>(null);
     const categoryOptions = getQuizCategoryOptions(categories);
@@ -61,12 +74,41 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
     const [categorySearch, setCategorySearch] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
+    const [hasSubmitted, setHasSubmitted] = useState(false);
+    const formRef = useRef<HTMLDivElement>(null);
     const category = destination.path;
     const isMoving = !!initialQuiz && quizCategoryChanged(originalCategory, destination);
     const visibleCategories = categoryOptions.filter(option =>
         (option.id || !originalCategory.path) &&
         (option.path || 'Uncategorized').toLocaleLowerCase().includes(categorySearch.trim().toLocaleLowerCase())
     );
+    const draft: Quiz = {
+        quizName: quizName.trim(), questionType, question: question.trim(), questionImage,
+        webSearch: webSearch.trim(), questionImageMode: imageMode,
+        webImagePool: imagePool.length ? imagePool : undefined,
+        answerType, inputAnswer: inputAnswerMode === 'list' ? formatListAnswer(inputAnswerItems) : inputAnswer.trim(), category,
+        inputAnswerMode: answerType === 'Input' ? inputAnswerMode : undefined,
+        inputAnswerItems: answerType === 'Input' && inputAnswerMode === 'list' ? inputAnswerItems.map(item => item.trim()) : undefined,
+        explanation: explanation.trim() || undefined,
+        categoryId: destination.id || undefined,
+        answers: answerType === 'Input' ? [] : answers.map(answer => ({ ...answer,
+            text: answer.text.trim(), webSearch: answer.webSearch?.trim() ?? '' })),
+    };
+    const issues = validateQuiz(draft);
+    const errorFor = (field: QuizValidationField) => {
+        if (!hasSubmitted) return '';
+        const validation = issues.filter(issue => issue.field === field).map(issue => issue.message).join(' ');
+        return validation || (field === 'quizName' && /already exists/i.test(saveError) ? saveError : '');
+    };
+    function renderError(field: QuizValidationField) {
+        const message = errorFor(field);
+        return message ? <p className="quiz-field-error" id={`quiz-error-${field}`}>{message}</p> : null;
+    }
+    function focusField(field: QuizValidationField) {
+        const target = formRef.current?.querySelector<HTMLElement>(`[data-validation-field="${field}"]`);
+        target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        target?.focus({ preventScroll: true });
+    }
 
     function handleClearAnswers() {
         setAnswers([]);
@@ -100,30 +142,18 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
 
     async function handleSubmit() {
         if (isSaving) return;
-        if (!quizName.trim()) {
-            alert('Please enter a quiz name.');
+        setHasSubmitted(true); setSaveError('');
+        if (issues.length) {
+            window.requestAnimationFrame(() => focusField(issues[0].field));
             return;
         }
-        if (questionType === 'Question + Image' && imageMode === 'random' && !webSearch.trim() && !imagePool.length) {
-            setSaveError('Enter a web image search query or select reviewed photos before saving.'); return;
-        }
-        const quiz: Quiz = {
-            quizName: quizName.trim(),
-            questionType,
-            question,
-            questionImage,
-            webSearch: webSearch.trim(),
-            questionImageMode: imageMode,
-            webImagePool: imagePool.length ? imagePool : undefined,
-            answerType,
-            inputAnswer,
-            category,
-            categoryId: destination.id || undefined,
-            answers: answerType === 'Input' ? [] : answers,
-        };
         setIsSaving(true); setSaveError('');
-        try { await onSave(quiz, initialQuiz); }
-        catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save this quiz.'); }
+        try { await onSave(draft, initialQuiz); }
+        catch (error) {
+            const message = error instanceof Error ? error.message : 'Could not save this quiz.';
+            setSaveError(message);
+            if (/already exists/i.test(message)) window.requestAnimationFrame(() => focusField('quizName'));
+        }
         finally { setIsSaving(false); }
     }
 
@@ -145,8 +175,12 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
 
     return (
         <div className="screen quiz-editor-screen">
-            <PageHeader title={initialQuiz ? 'Edit quiz' : 'New quiz'} subtitle={initialQuiz ? 'Edit details or move to another category' : 'Create a quiz in the selected category'} onBack={isSaving ? undefined : onCancel} />
-            <div className="quiz-editor-form">
+            <PageHeader title={initialQuiz ? 'Edit quiz' : 'New quiz'} onBack={isSaving ? undefined : onCancel} />
+            <div className="quiz-editor-form" ref={formRef} onChangeCapture={() => setSaveError('')}>
+                {hasSubmitted && !!issues.length && <div className="quiz-validation-summary" role="alert">
+                    <strong>Fix {issues.length} {issues.length === 1 ? 'issue' : 'issues'} before {initialQuiz ? 'saving' : 'creating'} this quiz</strong>
+                    <ul>{issues.map((issue, index) => <li key={index}><button onClick={() => focusField(issue.field)}>{issue.message}</button></li>)}</ul>
+                </div>}
                 <section className="quiz-editor-field quiz-editor-category" aria-label="Quiz category">
                     <div className="quiz-category-heading">
                         <h3>{isMoving ? 'Move to category' : 'Category'}</h3>
@@ -178,41 +212,47 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                     </div>}
                 </section>
                 <div className="quiz-editor-field">
-                    <h3 style={{ margin: "0 0 4px" }}>Quiz name</h3>
-                    <input style={{ width: "100%", boxSizing: "border-box" }} value={quizName} onChange={(e) => setQuizName(e.target.value)} />
+                    <label htmlFor="quiz-name">Quiz name</label>
+                    <input id="quiz-name" data-validation-field="quizName" aria-invalid={!!errorFor('quizName')} aria-describedby={errorFor('quizName') ? 'quiz-error-quizName' : undefined}
+                        style={{ width: "100%", boxSizing: "border-box" }} value={quizName} onChange={(e) => setQuizName(e.target.value)} />
+                    {renderError('quizName')}
                 </div>
 
                 <div className="quiz-editor-field">
-                    <h3 style={{ margin: "0 0 4px" }}>Question type</h3>
-                    <select style={{ width: "100%" }} value={questionType} onChange={(e) => setQuestionType(e.target.value)}>
+                    <label htmlFor="quiz-question-type">Question type</label>
+                    <select id="quiz-question-type" data-validation-field="questionType" aria-invalid={!!errorFor('questionType')} style={{ width: "100%" }} value={questionType} onChange={(e) => setQuestionType(e.target.value)}>
                         {QUESTION_TYPES.map((type) => (
                             <option key={type} value={type}>{type}</option>
                         ))}
                     </select>
+                    {renderError('questionType')}
                 </div>
 
                 <div className="quiz-editor-field quiz-editor-question">
-                    <h3>Question</h3>
+                    <label htmlFor="quiz-question">Question</label>
                     <textarea
+                        id="quiz-question" data-validation-field="question" aria-invalid={!!errorFor('question')} aria-describedby={errorFor('question') ? 'quiz-error-question' : undefined}
                         style={{ height: "15vh", width: "100%", boxSizing: "border-box", resize: "vertical" }}
                         value={question}
                         onChange={(e) => setQuestion(e.target.value)}
                     />
+                    {renderError('question')}
                 </div>
 
                 {questionType === 'Question + Image' && (
                     <section className="quiz-editor-field quiz-editor-media" aria-label="Question image setup">
                         <h3>Question image</h3>
                         <label htmlFor="quiz-image-mode">Image shown when the quiz starts</label>
-                        <select id="quiz-image-mode" value={imageMode} onChange={event => setImageMode(event.target.value as 'saved' | 'random')}>
+                        <select id="quiz-image-mode" data-validation-field="imageMode" aria-invalid={!!errorFor('imageMode')} value={imageMode} onChange={event => setImageMode(event.target.value as 'saved' | 'random')}>
                             <option value="saved">Saved image · swipe for other photos</option>
                             <option value="random">Random web photo each time</option>
                         </select>
+                        {renderError('imageMode')}
                         <p className="quiz-image-setup-help">{imageMode === 'random'
                             ? 'A different view each attempt. For “What is this monument?”, search for the monument, then review the photos.'
                             : 'Start with a chosen image. Add a web query to browse more views while answering.'}</p>
                         <div className="quiz-editor-saved-image">
-                            <button className="quiz-editor-image-picker" aria-label={imageMode === 'random' ? 'Choose saved fallback image' : 'Choose saved question image'} onClick={() => setPickTarget('question')}>
+                            <button className="quiz-editor-image-picker" data-validation-field="questionImage" aria-invalid={!!errorFor('questionImage')} aria-describedby={errorFor('questionImage') ? 'quiz-error-questionImage' : undefined} aria-label={imageMode === 'random' ? 'Choose saved fallback image' : 'Choose saved question image'} onClick={() => setPickTarget('question')}>
                                 {questionImage ? <StoredImage path={questionImage} externalBasePath={externalBasePath} fallbackName={quizName} alt="Saved question image" /> : <Icon name="images" size={32} />}
                             </button>
                             <div><strong>{imageMode === 'random' ? 'Fallback image (optional)' : 'Saved image'}</strong>
@@ -222,44 +262,87 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                 {questionImage && <button className="button-secondary" onClick={() => setQuestionImage('')}>Remove image</button>}
                             </div>
                         </div>
+                        {renderError('questionImage')}
                         <WebImageSetup query={webSearch} onQueryChange={setWebSearch} random={imageMode === 'random'}
-                            pool={imagePool} onPoolChange={setImagePool} onUseImage={setQuestionImage} />
+                            pool={imagePool} onPoolChange={setImagePool} onUseImage={setQuestionImage}
+                            validationError={errorFor('webSearch')} validationField="webSearch" />
                     </section>
                 )}
 
                 <div className="quiz-editor-field">
-                    <h3 style={{ margin: "0 0 4px" }}>Answer type</h3>
-                    <select style={{ width: "100%" }} value={answerType} onChange={(e) => setAnswerType(e.target.value)}>
+                    <label htmlFor="quiz-answer-type">Answer type</label>
+                    <select id="quiz-answer-type" data-validation-field="answerType" aria-invalid={!!errorFor('answerType')} style={{ width: "100%" }} value={answerType} onChange={(e) => setAnswerType(e.target.value)}>
                         {ANSWER_TYPES.map((type) => (
                             <option key={type} value={type}>{type}</option>
                         ))}
                     </select>
+                    {renderError('answerType')}
                 </div>
 
                 {answerType === 'Input' && (
                     <div className="quiz-editor-field quiz-editor-answers quiz-editor-input-answer">
-                        <input
+                        <label htmlFor="quiz-input-mode">Input layout</label>
+                        <select id="quiz-input-mode" data-validation-field="inputAnswerMode" value={inputAnswerMode}
+                            aria-invalid={!!errorFor('inputAnswerMode')}
+                            onChange={event => {
+                                const mode = event.target.value as InputAnswerMode;
+                                if (mode === 'list' && inputAnswerMode !== 'list') {
+                                    const parsed = detectListAnswer(inputAnswer, 'List the elements');
+                                    setInputAnswerItems(parsed.length >= 2 ? parsed : [inputAnswer, '']);
+                                } else if (inputAnswerMode === 'list') setInputAnswer(formatListAnswer(inputAnswerItems));
+                                setInputAnswerMode(mode);
+                            }}>
+                            <option value="auto">Automatic</option>
+                            <option value="single">Single answer</option>
+                            <option value="list">List of elements</option>
+                        </select>
+                        {renderError('inputAnswerMode')}
+                        {inputAnswerMode === 'list' ? <>
+                            <div data-validation-field="inputAnswer" tabIndex={-1}>{renderError('inputAnswer')}</div>
+                            {inputAnswerItems.map((item, index) => <div className="quiz-editor-list-item" key={index}>
+                                <label htmlFor={`quiz-reference-item-${index}`}>Expected element {index + 1}</label>
+                                <div className="quiz-editor-list-row">
+                                    <input id={`quiz-reference-item-${index}`} data-validation-field={`inputAnswerItem-${index}`}
+                                        value={item} autoCapitalize="none" aria-invalid={!!errorFor(`inputAnswerItem-${index}`)}
+                                        aria-describedby={errorFor(`inputAnswerItem-${index}`) ? `quiz-error-inputAnswerItem-${index}` : undefined}
+                                        onChange={event => setInputAnswerItems(previous => previous.map((value, itemIndex) => itemIndex === index ? event.target.value : value))} />
+                                    <button type="button" className="icon-button" aria-label={`Remove expected element ${index + 1}`}
+                                        onClick={() => setInputAnswerItems(previous => previous.filter((_, itemIndex) => itemIndex !== index))}><Icon name="trash" size={17} /></button>
+                                </div>
+                                {renderError(`inputAnswerItem-${index}`)}
+                            </div>)}
+                            <button type="button" onClick={() => setInputAnswerItems(previous => [...previous, ''])}>Add expected element</button>
+                        </> : <>
+                        <label htmlFor="quiz-correct-answer">Correct answer</label>
+                        <textarea
+                            id="quiz-correct-answer" data-validation-field="inputAnswer" autoCapitalize="none" aria-invalid={!!errorFor('inputAnswer')} aria-describedby={errorFor('inputAnswer') ? 'quiz-error-inputAnswer' : undefined}
                             style={{ width: "100%", boxSizing: "border-box" }}
-                            type="text"
                             value={inputAnswer}
                             onChange={(e) => setInputAnswer(e.target.value)}
                             placeholder="Correct answer"
                         />
-                        <small className="quiz-editor-input-help">The answer keyboard is selected automatically for text, numbers, and dates.</small>
+                        {renderError('inputAnswer')}
+                        {inputAnswerMode === 'auto' && detectListAnswer(inputAnswer, question).length >= 2 &&
+                            <small className="quiz-editor-input-help">{detectListAnswer(inputAnswer, question).length} answer fields</small>}
+                        </>}
                     </div>
                 )}
 
                 {answerType === 'Text select' && (
-                    <div className="quiz-editor-field quiz-editor-answers">
+                    <div className="quiz-editor-field quiz-editor-answers" data-validation-field="answers" tabIndex={-1}>
+                        <div data-validation-field="correctAnswer" tabIndex={-1}>{renderError('answers')}{renderError('correctAnswer')}</div>
                         {answers.map((answer, index) => (
-                            <div className="quiz-editor-answer-row" key={index}>
+                            <div className="quiz-editor-choice" key={index}>
+                            <div className="quiz-editor-answer-row">
                                 <input
+                                    aria-label={`Mark answer ${index + 1} as correct`} aria-invalid={!!errorFor('correctAnswer')}
                                     type="radio"
                                     name="correctAnswer"
                                     checked={answer.correct}
                                     onChange={() => handleAnswerCorrectChange(index)}
                                 />
                                 <input
+                                    aria-label={`Answer ${index + 1}`} data-validation-field={`answer-${index}-text`} autoCapitalize="none" aria-invalid={!!errorFor(`answer-${index}-text`)} aria-describedby={errorFor(`answer-${index}-text`) ? `quiz-error-answer-${index}-text` : undefined}
                                     style={{ flex: 1, minWidth: 0 }}
                                     value={answer.text}
                                     onChange={(e) => handleAnswerTextChange(index, e.target.value)}
@@ -267,23 +350,28 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                 />
                                 <button onClick={() => handleRemoveAnswer(index)}>Remove</button>
                             </div>
+                            {renderError(`answer-${index}-text`)}
+                            </div>
                         ))}
                     </div>
                 )}
 
                 {answerType === 'Image select' && (
-                    <div className="quiz-editor-field quiz-editor-answers">
+                    <div className="quiz-editor-field quiz-editor-answers" data-validation-field="answers" tabIndex={-1}>
+                        <div data-validation-field="correctAnswer" tabIndex={-1}>{renderError('answers')}{renderError('correctAnswer')}</div>
                         {answers.map((answer, index) => (
                             <div className="quiz-editor-image-answer" key={index}>
                             <div className="quiz-editor-answer-row">
                                 <input
+                                    aria-label={`Mark answer ${index + 1} as correct`} aria-invalid={!!errorFor('correctAnswer')}
                                     type="radio"
                                     name="correctAnswer"
                                     checked={answer.correct}
                                     onChange={() => handleAnswerCorrectChange(index)}
                                 />
-                                <div
+                                <button
                                     className="quiz-editor-answer-image"
+                                    aria-label={`Choose image for answer ${index + 1}`} data-validation-field={`answer-${index}-image`} aria-invalid={!!errorFor(`answer-${index}-image`)} aria-describedby={errorFor(`answer-${index}-image`) ? `quiz-error-answer-${index}-image` : undefined}
                                     onClick={() => setPickTarget(index)}
                                     style={{
                                         width: "60px",
@@ -295,6 +383,7 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                         justifyContent: "center",
                                         cursor: "pointer",
                                         overflow: "hidden",
+                                        padding: 0,
                                     }}
                                 >
                                     {answer.image ? (
@@ -308,8 +397,9 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                     ) : (
                                         <span style={{ color: "white", opacity: 0.7, fontSize: "10px", textAlign: "center" }}>Tap for image</span>
                                     )}
-                                </div>
+                                </button>
                                 <input
+                                    aria-label={`Label for answer ${index + 1}`} autoCapitalize="none"
                                     style={{ flex: 1, minWidth: 0 }}
                                     value={answer.text}
                                     onChange={(e) => handleAnswerTextChange(index, e.target.value)}
@@ -317,14 +407,21 @@ export default function QuizPage({ initialQuiz = null, categories, defaultCatego
                                 />
                                 <button onClick={() => handleRemoveAnswer(index)}>Remove</button>
                             </div>
+                            {renderError(`answer-${index}-image`)}
                             <WebImageSetup query={answer.webSearch ?? ''}
                                 onQueryChange={value => setAnswers(previous => previous.map((item, i) => i === index ? { ...item, webSearch: value } : item))}
-                                onUseImage={image => setAnswers(previous => previous.map((item, i) => i === index ? { ...item, image } : item))} />
+                                onUseImage={image => setAnswers(previous => previous.map((item, i) => i === index ? { ...item, image } : item))}
+                                validationError={errorFor(`answer-${index}-webSearch`)} validationField={`answer-${index}-webSearch`} />
                             </div>
                         ))}
                     </div>
                 )}
 
+                <div>
+                    <label htmlFor="quiz-explanation">Explanation (optional)</label>
+                    <textarea id="quiz-explanation" value={explanation} onChange={event => setExplanation(event.target.value)}
+                        placeholder="Explain the answer or a common confusion. Shown after answering." />
+                </div>
                 {answerType !== 'Input' && (
                     <div className="quiz-editor-answer-controls">
                         <button onClick={handleClearAnswers}>Clear answers</button>

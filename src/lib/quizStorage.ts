@@ -1,5 +1,6 @@
 import type { Quiz } from '../pages/main/types';
 import type { LoadedQuizJsonFile } from './quizFiles';
+import { validateQuiz } from './quizValidation';
 
 interface QuizStorageIO {
     exists: (path: string) => Promise<boolean>;
@@ -24,6 +25,8 @@ export async function saveQuizToStorage(
     files: LoadedQuizJsonFile[], quiz: Quiz, original: Quiz | null,
     identity: (quiz: Quiz) => string, io: QuizStorageIO,
 ): Promise<string> {
+    const issues = validateQuiz(quiz);
+    if (issues.length) throw new Error(issues.map(issue => issue.message).join(' '));
     const path = getQuizStoragePath(quiz);
     const originalKey = original ? identity(original) : null;
     const newKey = identity(quiz);

@@ -8,10 +8,11 @@ interface Props {
     query: string; onQueryChange: (query: string) => void;
     random?: boolean; pool?: ImageSearchResult[]; onPoolChange?: (pool: ImageSearchResult[]) => void;
     onUseImage: (url: string) => void;
+    validationError?: string; validationField?: string;
 }
 
 /** Search is explicit in the editor; typing never sends a request. */
-export default function WebImageSetup({ query, onQueryChange, random = false, pool = [], onPoolChange, onUseImage }: Props) {
+export default function WebImageSetup({ query, onQueryChange, random = false, pool = [], onPoolChange, onUseImage, validationError, validationField }: Props) {
     const id = useId();
     const [results, setResults] = useState<ImageSearchResult[]>(pool);
     const [loading, setLoading] = useState(false);
@@ -42,21 +43,21 @@ export default function WebImageSetup({ query, onQueryChange, random = false, po
         <label htmlFor={id}>Web image search</label>
         <div className="web-image-query">
             <input id={id} type="search" maxLength={200} autoCapitalize="none" value={query} placeholder="e.g. Eiffel Tower"
+                data-validation-field={validationField} aria-invalid={!!validationError} aria-describedby={validationError ? `${id}-validation` : undefined}
                 onChange={event => { request.current?.abort(); setLoading(false); setResults([]); setError(''); onPoolChange?.([]); onQueryChange(event.target.value); }}
                 onKeyDown={event => { if (event.key === 'Enter' && query.trim() && !loading) { event.preventDefault(); void search(); } }} />
             <button className="button-secondary button-with-icon" disabled={!query.trim() || loading} onClick={() => void search()}>
                 <Icon name="search" size={17} />{loading ? 'Searching…' : 'Preview'}
             </button>
         </div>
-        <small>Photos from Wikimedia Commons. Search terms stay hidden during the quiz. Web photos need an internet connection.</small>
+        {validationError && <p id={`${id}-validation`} className="web-image-error">{validationError}</p>}
         {random && <div className="web-image-policy">
             <strong>{pool.length ? `${pool.length} reviewed photo${pool.length === 1 ? '' : 's'} selected` : 'Random photo from fresh search results'}</strong>
-            <small>{pool.length ? 'Only these photos are used for random selection and swiping. Select at least two for variety.' : 'Preview the results and select suitable photos to avoid unrelated pictures.'}</small>
             {!!pool.length && <button className="button-secondary" onClick={() => onPoolChange?.([])}>Use fresh search results instead</button>}
         </div>}
         {error && <p className="web-image-error" role="alert">{error}</p>}
         {!!results.length && <>
-            <div className="web-image-results-heading"><span>{results.length} photos · preview before using</span>
+            <div className="web-image-results-heading"><span>{results.length} photos</span>
                 {random && <button onClick={() => onPoolChange?.(results)}>Select all shown</button>}
             </div>
             <div className="web-image-results">
@@ -68,7 +69,7 @@ export default function WebImageSetup({ query, onQueryChange, random = false, po
                             <img src={photo.thumbnail} alt={photo.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                             {random && <span className="web-image-selection"><Icon name={selected ? 'check' : 'add'} size={17} /></span>}
                         </button>
-                        <div className="web-image-result-copy"><span title={photo.title}>{photo.title}</span>
+                        <div className="web-image-result-copy"><span>{photo.title}</span>
                             {photo.source && <a href={photo.source} target="_blank" rel="noopener noreferrer">Source{photo.license ? ` · ${photo.license}` : ''}</a>}
                             {random && <button onClick={() => onUseImage(photo.image)}>Use as web fallback</button>}
                         </div>
