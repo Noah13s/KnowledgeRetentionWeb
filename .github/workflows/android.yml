@@ -11,48 +11,42 @@ permissions:
   contents: read
 
 jobs:
-  build-apk:
+  check-apk:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: '22.22.0'
-          cache: npm
-      - uses: actions/setup-java@v5
+          persist-credentials: false
+      - uses: ./.github/actions/build-android-apk
+
+  publish-apk:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    concurrency:
+      group: android-apk-publish
+    steps:
+      - uses: actions/checkout@v4
         with:
-          distribution: temurin
-          java-version: '21'
-      - name: Install Android SDK
+          persist-credentials: false
+      - uses: ./.github/actions/build-android-apk
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -x "$SDKMANAGER"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < <(yes) > /dev/null
-          # Install the versions required by the vendored llama.cpp plugin.
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
-            "platforms;android-36" "build-tools;36.0.0" \
-            "ndk;29.0.13113456" "cmake;3.22.1" < <(yes)
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Install dependencies
-        run: npm ci
-      - name: Build frontend
-        run: npm run build
-      - name: Sync Android project
-        run: npx cap sync android
-      - name: Build debug APK
-        working-directory: android
-        run: bash ./gradlew :app:assembleDebug --no-daemon
-      - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk'
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: KnowledgeRetention-debug-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
+          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "Skipping publish because main advanced during the build."
+            exit 0
+          fi
+
+          apk="$RUNNER_TEMP/KnowledgeRetention-debug.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          gh release create "android-build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "$apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Android build $GITHUB_RUN_NUMBER" \
+            --notes "ARM64 debug APK from commit $GITHUB_SHA. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."

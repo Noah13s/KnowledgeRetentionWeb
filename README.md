@@ -29,6 +29,10 @@ The app includes:
 
 ## Getting Started
 
+[Download the latest Android APK](https://github.com/Noah13s/KnowledgeRetentionWeb/releases/latest/download/KnowledgeRetention-debug.apk)
+
+The APK is a debug build for ARM64 phones. Android requires the signing key to match for an in-place update.
+
 ### Prerequisites
 
 - Node.js 18+ (Node 20 recommended)
