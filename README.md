@@ -32,7 +32,9 @@ The app includes:
 
 [Download the latest Android APK](https://github.com/Noah13s/KnowledgeRetentionWeb/releases/latest/download/KnowledgeRetention-debug.apk)
 
-The APK is a debug build for ARM64 phones. Android requires the signing key to match for an in-place update.
+The APK is a debug build for ARM64 phones. GitHub Releases uses the same signing certificate as the original local Android builds, so Android can install it as an in-place update. Builds from December 26–27, 2026 published before signing was fixed used individual runner keys.
+
+The publishing workflow reads the base64-encoded keystore from the repository's `ANDROID_DEBUG_KEYSTORE_BASE64` Actions secret and verifies the certificate before releasing an APK. Keep a private backup of the keystore.
 
 ### Prerequisites
 

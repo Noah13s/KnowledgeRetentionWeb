@@ -34,6 +34,32 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/build-android-apk
+      - name: Sign APK for in-place updates
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_CERT_SHA256: 6a473a7e26c4230491b246adba141c1d93fc228f7c73d275c267ce8213e2e8fe
+        run: |
+          if [[ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]]; then
+            echo "::error::Configure ANDROID_DEBUG_KEYSTORE_BASE64 with the existing Android signing keystore."
+            exit 1
+          fi
+
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/knowledge-signing.XXXXXX")"
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          keystore="$signing_dir/debug.keystore"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset ANDROID_DEBUG_KEYSTORE_BASE64
+
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apk="$RUNNER_TEMP/KnowledgeRetention-debug.apk"
+          "$apksigner" sign --ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$apk" android/app/build/outputs/apk/debug/app-debug.apk
+          certificate="$("$apksigner" verify --print-certs "$apk" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')"
+          if [[ "$certificate" != "$ANDROID_SIGNING_CERT_SHA256" ]]; then
+            echo "::error::The APK signing certificate does not match the existing app."
+            exit 1
+          fi
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,7 +71,6 @@ jobs:
           fi
 
           apk="$RUNNER_TEMP/KnowledgeRetention-debug.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
           gh release create "android-build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "$apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Android build $GITHUB_RUN_NUMBER" \
