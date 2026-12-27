@@ -7,6 +7,7 @@ export default function BottomNav() {
     const links = [
         { to: '/image', label: 'Images', icon: 'images' as const },
         { to: '/category', label: 'Quizzes', icon: 'quiz' as const },
+        { to: '/assistant', label: 'Assistant', icon: 'brain' as const },
         { to: '/dashboard', label: 'Progress', icon: 'chart' as const },
         { to: '/ai', label: 'Settings', icon: 'settings' as const },
     ];

@@ -54,7 +54,7 @@ public final class OfflineGraderEngine implements AutoCloseable {
         // A prepared conversation contains only the system preface and is consumed once.
         try (Conversation conversation = ready != null ? ready : engine.createConversation(config(system, budget, false))) {
             String text = conversation.sendMessage(data, Collections.emptyMap(), null, null, null,
-                budget, new ThinkingConfig(false, 0), ResponseFormat.json(schema)).getContents().toString();
+                budget, new ThinkingConfig(false, 0), schema == null ? null : ResponseFormat.json(schema)).getContents().toString();
             lastBenchmarkInfo = benchmark ? conversation.getBenchmarkInfo() : null;
             return text;
         }

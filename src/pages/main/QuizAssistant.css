@@ -1,0 +1,11 @@
+.assistant-page { display: flex; flex-direction: column; gap: 12px; width: min(100%, 900px); margin-inline: auto; }
+.assistant-page label { font-size: 13px; font-weight: 650; }
+.assistant-page select, .assistant-page textarea, .assistant-page input { width: 100%; }
+.assistant-page textarea { resize: vertical; }
+.assistant-page p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-error { color: var(--danger); }
+.assistant-comparison { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.assistant-version { min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.assistant-version h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.assistant-version p, .assistant-version ol { margin: 6px 0 0; }
+.assistant-version ol { padding-inline-start: 22px; white-space: pre-wrap; }

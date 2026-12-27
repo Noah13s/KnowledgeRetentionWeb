@@ -58,6 +58,10 @@ export function buildGraderMessages(question: string, reference: string, respons
 
 export function buildGraderPrompt(question: string, reference: string, response: string, template: GraderTemplate, examples: GradingExample[] = []): string {
   const { system, data } = buildGraderMessages(question, reference, response, examples);
+    return formatChatPrompt(system, data, template);
+}
+
+export function formatChatPrompt(system: string, data: string, template: GraderTemplate): string {
   if (template === 'gemma3') return `<bos><start_of_turn>user\n${system}\n${data}<end_of_turn>\n<start_of_turn>model\n`;
   if (template === 'deepseek') return `<｜begin▁of▁sentence｜>${system}<｜User｜>${data}<｜Assistant｜><think>\n\n</think>\n\n`;
   return (template === 'lfm2' ? '<|startoftext|>' : '') + `<|im_start|>system\n${system}<|im_end|>\n` +

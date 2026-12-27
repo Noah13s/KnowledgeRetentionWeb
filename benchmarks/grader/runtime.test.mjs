@@ -6,10 +6,12 @@ import ts from 'typescript';
 const compile = source => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const url = source => 'data:text/javascript;base64,' + Buffer.from(compile(source)).toString('base64');
 const policyUrl = url(await fs.readFile('src/lib/grader.ts', 'utf8'));
+const assistantUrl = url(await fs.readFile('src/lib/assistantPolicy.ts', 'utf8'));
 const source = (await fs.readFile('src/lib/localLlm.ts', 'utf8'))
   .replace("import { Capacitor, registerPlugin } from '@capacitor/core';", "const Capacitor = { getPlatform: () => 'android' }; const registerPlugin = () => globalThis.mockLiteRt;")
   .replace("import { Filesystem, Directory } from '@capacitor/filesystem';", 'const Filesystem = globalThis.mockFiles; const Directory = { Data: "DATA" };')
   .replaceAll("from './grader'", `from '${policyUrl}'`)
+  .replaceAll("from './assistantPolicy'", `from '${assistantUrl}'`)
   .replaceAll("import('llama-cpp-capacitor')", 'Promise.resolve(globalThis.mockNative)');
 let sequence = 0;
 function environment(saved = null) {
@@ -21,6 +23,38 @@ function environment(saved = null) {
   };
 }
 async function load() { return import(url(source) + `#${sequence++}`); }
+
+test('assistant uses authenticated online requests and keeps offline requests on the device', async () => {
+    environment(JSON.stringify({ mode: 'online', serverToken: 'private-test-key', modelUrl: 'https://test.invalid/gemma.litertlm' }));
+    const originalFetch = globalThis.fetch;
+    const output = { message: 'No changes', changes: [] };
+    const calls = [];
+    globalThis.mockLiteRt = {
+        initialize: async () => ({ size: 1 }), release: async () => {},
+        assist: async ({ data, system }) => {
+            assert.equal(JSON.parse(data).request, 'Review');
+            assert.match(system, /Respond with only JSON/);
+            return { text: '```json\n' + JSON.stringify(output) + '\n```' };
+        },
+    };
+    globalThis.fetch = async (target, options) => {
+        calls.push(target);
+        assert.equal(options.headers.Authorization, 'Bearer private-test-key');
+        if (target.endsWith('/session')) return Response.json({ ready: true });
+        assert(target.endsWith('/assistant'));
+        const body = JSON.parse(options.body);
+        assert.deepEqual(Object.keys(body), ['data']);
+        return Response.json({ text: JSON.stringify(output) });
+    };
+    try {
+        const app = await load();
+        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }), output);
+        await app.setLlmConfig({ mode: 'offline' });
+        const count = calls.length;
+        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }), output);
+        assert.equal(calls.length, count);
+    } finally { globalThis.fetch = originalFetch; }
+});
 
 test('online grading uses only the authenticated server, then offline mode stops all server calls', async () => {
   environment(JSON.stringify({ mode: 'online', serverToken: 'private-test-key', modelUrl: 'https://test.invalid/gemma-4-E4B-it.litertlm' }));

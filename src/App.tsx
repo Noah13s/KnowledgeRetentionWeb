@@ -6,6 +6,7 @@ import CategoryPage from "./pages/main/CategoryEditor";
 import ImagePage from "./pages/main/ImageLibrary";
 import AiSettingsPage from './pages/main/AiSettingsPage';
 import Dashboard from './pages/main/Dashboard';
+import QuizAssistant from './pages/main/QuizAssistant';
 import { ensureAppDataDirectories } from './lib/appData';
 import { warmupLocalLlmIfDownloaded, getLlmRuntime, setLlmAppActive } from './lib/localLlm';
 import { loadCategoriesJson, loadQuizJsonFiles } from './lib/quizFiles';
@@ -147,6 +148,7 @@ export default function App() {
             <Route path="/" element={<Navigate to="/image" replace />} />
             <Route path="/image" element={<ImagePage />} />
             <Route path="/ai" element={<AiSettingsPage />} />
+            <Route path="/assistant" element={<QuizAssistant />} />
             <Route path="/category" element={<CategoryPage />} />
             <Route path="/dashboard" element={<Dashboard />} />
           </Routes>

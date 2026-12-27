@@ -19,7 +19,13 @@ java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaV
 `);
 const compiled = ts.transpileModule(await fs.readFile('src/lib/grader.ts', 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const policy = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
-await fs.writeFile(`${root}/policy.json`, JSON.stringify({ system: policy.GRADER_SYSTEM_PROMPT, schema: policy.GRADER_JSON_SCHEMA }, null, 2) + '\n');
+const assistantCode = ts.transpileModule(await fs.readFile('src/lib/assistantPolicy.ts', 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const assistant = await import('data:text/javascript;base64,' + Buffer.from(assistantCode).toString('base64'));
+await fs.writeFile(`${root}/policy.json`, JSON.stringify({
+  system: policy.GRADER_SYSTEM_PROMPT, schema: policy.GRADER_JSON_SCHEMA,
+  assistantSystem: assistant.ASSISTANT_SYSTEM,
+  assistantBudget: assistant.ASSISTANT_TOKEN_BUDGET,
+}, null, 2) + '\n');
 const child = spawn('cmd.exe', ['/d', '/c', 'android\\gradlew.bat', '-p', root, 'installDist', '--quiet'], { stdio: 'inherit', windowsHide: true });
 const code = await new Promise(resolve => child.once('exit', resolve));
 if (code) process.exit(code);

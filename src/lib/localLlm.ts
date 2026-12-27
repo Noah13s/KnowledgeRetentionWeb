@@ -1,7 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
-import { buildGraderPrompt, buildGraderMessages, gradeLiteralAnswer, parseGraderResult, GRADER_OUTPUT_TOKEN_BUDGET, GRADER_GRAMMAR, GRADER_JSON_SCHEMA } from './grader';
+import { buildGraderPrompt, buildGraderMessages, formatChatPrompt, gradeLiteralAnswer, parseGraderResult, GRADER_OUTPUT_TOKEN_BUDGET, GRADER_GRAMMAR, GRADER_JSON_SCHEMA } from './grader';
 import type { GraderTemplate, GradingExample } from './grader';
+import { ASSISTANT_SCHEMA, ASSISTANT_SYSTEM, ASSISTANT_TOKEN_BUDGET } from './assistantPolicy';
 
 type NativeLlamaModule = typeof import('llama-cpp-capacitor');
 
@@ -10,6 +11,7 @@ interface OfflineGraderApi {
     initialize(options: { path: string; context: number; threads: number }): Promise<{ size: number }>;
     prepare(options: { system: string }): Promise<void>;
     grade(options: { system: string; data: string; schema: string }): Promise<{ text: string }>;
+    assist(options: { system: string; data: string }): Promise<{ text: string }>;
     release(): Promise<void>;
 }
 const OfflineGrader = registerPlugin<OfflineGraderApi>('OfflineGrader');
@@ -255,7 +257,7 @@ async function ensureServerSession(renew = false): Promise<void> {
     try { await promise; } finally { if (serverSessionPromise === promise) serverSessionPromise = null; }
 }
 
-async function serverFetch(path: 'status' | 'grade' | 'session', body?: unknown): Promise<Record<string, unknown>> {
+async function serverFetch(path: 'status' | 'grade' | 'session' | 'assistant', body?: unknown): Promise<Record<string, unknown>> {
     if (!serverAppActive || serverChangesPending > 0 || currentConfig.mode !== 'online') throw new Error('Server access is disabled while offline, backgrounded or changing mode.');
     if (!currentConfig.serverToken.trim()) throw new Error('Enter your server access key in Settings.');
     const base = new URL(currentConfig.serverUrl.trim());
@@ -263,11 +265,11 @@ async function serverFetch(path: 'status' | 'grade' | 'session', body?: unknown)
         throw new Error('The grading server must use an HTTPS address.');
     }
     const generation = serverGeneration;
-    if (path !== 'session') await ensureServerSession(path === 'grade');
+    if (path !== 'session') await ensureServerSession(path === 'grade' || path === 'assistant');
     if (generation !== serverGeneration || !serverAppActive || currentConfig.mode !== 'online') throw new Error('Grading mode changed.');
     const controller = new AbortController();
     serverRequests.add(controller);
-    const timeout = window.setTimeout(() => controller.abort(), path === 'grade' ? 60000 : 5000);
+    const timeout = window.setTimeout(() => controller.abort(), path === 'assistant' ? 120000 : path === 'grade' ? 60000 : 5000);
     try {
         const response = await fetch(`${base.origin}/api/grader/${path}`, {
             method: body ? 'POST' : 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store',
@@ -621,6 +623,7 @@ interface LlmCompletionOptions {
     temperature?: number;
     stop?: string[];
     grammar?: string;
+    schema?: object;
     seed?: number;
     penalty_repeat?: number;
 }
@@ -671,7 +674,7 @@ async function createOllamaContext(model: OllamaModelInfo): Promise<LlmContext> 
                 model: currentConfig.ollamaModel,
                 prompt: options.prompt,
                 raw: true,
-                ...(options.grammar ? { format: GRADER_JSON_SCHEMA } : {}),
+                ...(options.schema ? { format: options.schema } : options.grammar ? { format: GRADER_JSON_SCHEMA } : {}),
                 stream: false,
                 keep_alive: '30m',
                 options: {
@@ -939,6 +942,44 @@ export async function judgeAnswerWithLlm(
 }
 
 // ---- Status (for the AI settings page) ----
+
+function parseAssistantResponse(text: string): unknown {
+    try {
+        return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+    } catch {
+        throw new Error('The model returned an invalid response. Try a smaller request.');
+    }
+}
+
+export async function askQuizAssistant(request: object): Promise<unknown> {
+    const data = JSON.stringify(request).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+        .replace(/｜/g, '\\uff5c');
+    if (data.length > 4200) throw new Error('Review fewer quizzes or shorten the request.');
+    if (currentConfig.mode === 'online') {
+        const result = await serverFetch('assistant', { data });
+        if (typeof result.text !== 'string') throw new Error('The server returned an invalid assistant response.');
+        return parseAssistantResponse(result.text);
+    }
+    return serializeLlmOperation(async () => {
+        const context = await getContext();
+        if (usesLiteRtModel()) {
+            const result = await OfflineGrader.assist({ system: ASSISTANT_SYSTEM, data });
+            return parseAssistantResponse(result.text);
+        }
+        const prompt = formatChatPrompt(ASSISTANT_SYSTEM, data, getGraderTemplate());
+        if (context.tokenize && (await context.tokenize(prompt)).tokens.length + ASSISTANT_TOKEN_BUDGET >= currentConfig.n_ctx) {
+            throw new Error('Review fewer quizzes or shorten the request.');
+        }
+        const result = await context.completion({
+            prompt, schema: ASSISTANT_SCHEMA, n_predict: ASSISTANT_TOKEN_BUDGET, temperature: 0,
+            stop: ['<|im_end|>', '<end_of_turn>', '<｜end▁of▁sentence｜>'],
+        });
+        if (result.truncated || result.context_full || result.interrupted || result.stopped_limit) {
+            throw new Error('The assistant could not finish. Try reviewing fewer quizzes.');
+        }
+        return parseAssistantResponse(result.text ?? result.content ?? '');
+    });
+}
 
 export interface LlmStatus {
     runtime: 'server' | 'ollama' | 'native';

@@ -90,6 +90,22 @@ public final class OfflineGraderPlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void assist(PluginCall call) {
+        worker.execute(() -> {
+            try {
+                if (engine == null) throw new IllegalStateException("Load the offline model first.");
+                String system = call.getString("system"), data = call.getString("data");
+                if (system == null || data == null || data.length() > 4200)
+                    throw new IllegalArgumentException("Invalid assistant request.");
+                JSObject result = new JSObject();
+                result.put("text", engine.grade(system, data, null, 640));
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("The offline assistant could not finish. Try reviewing fewer quizzes.", e);
+            }
+        });
+    }
+
     @PluginMethod public void release(PluginCall call) {
         worker.execute(() -> { try { closeEngine(); call.resolve(); } catch (Exception e) { call.reject("Could not release the model.", e); } });
     }

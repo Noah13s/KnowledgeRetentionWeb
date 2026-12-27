@@ -5,7 +5,7 @@
     min-height: 58px;
     padding: 5px max(10px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 6px;
     border-top: 1px solid var(--border);
     background: rgba(19, 24, 33, 0.96);
