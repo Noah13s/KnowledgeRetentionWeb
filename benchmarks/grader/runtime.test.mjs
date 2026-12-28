@@ -24,6 +24,14 @@ function environment(saved = null) {
 }
 async function load() { return import(url(source) + `#${sequence++}`); }
 
+test('assistant accepts plain replies and complete fenced drafts but rejects partial changes', async () => {
+    const { parseAssistantResponse } = await import(assistantUrl);
+    assert.deepEqual(parseAssistantResponse('Two plus two is four.'), { message: 'Two plus two is four.', changes: [] });
+    const reply = { message: 'Review the draft.', changes: [{ action: 'edit', key: '1' }] };
+    assert.deepEqual(parseAssistantResponse('Here is the draft:\n```json\n' + JSON.stringify(reply) + '\n```'), reply);
+    assert.throws(() => parseAssistantResponse('{"message":"Draft","changes":[{"action":"delete"'), /invalid response/);
+});
+
 test('assistant uses authenticated online requests and keeps offline requests on the device', async () => {
     environment(JSON.stringify({ mode: 'online', serverToken: 'private-test-key', modelUrl: 'https://test.invalid/gemma.litertlm' }));
     const originalFetch = globalThis.fetch;
@@ -33,7 +41,7 @@ test('assistant uses authenticated online requests and keeps offline requests on
         initialize: async () => ({ size: 1 }), release: async () => {},
         assist: async ({ data, system }) => {
             assert.equal(JSON.parse(data).request, 'Review');
-            assert.match(system, /Respond with only JSON/);
+            assert.match(system, /conversational quiz assistant/);
             return { text: '```json\n' + JSON.stringify(output) + '\n```' };
         },
     };

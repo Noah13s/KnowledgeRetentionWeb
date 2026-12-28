@@ -1,9 +1,15 @@
-.assistant-page { display: flex; flex-direction: column; gap: 12px; width: min(100%, 900px); margin-inline: auto; }
-.assistant-page label { font-size: 13px; font-weight: 650; }
-.assistant-page select, .assistant-page textarea, .assistant-page input { width: 100%; }
-.assistant-page textarea { resize: vertical; }
+.assistant-page { display: flex; flex: 1; min-height: 0; flex-direction: column; width: min(100%, 900px); margin-inline: auto; }
+.assistant-mcp { margin: 0 14px; }
+.assistant-mcp input { width: 100%; }
+.assistant-chat { display: flex; flex-direction: column; gap: 14px; }
+.assistant-empty { margin: auto !important; color: var(--muted); text-align: center; }
+.assistant-turn { display: grid; gap: 10px; min-width: 0; }
+.assistant-turn--user { align-self: flex-end; max-width: 88%; }
+.assistant-turn--user .assistant-bubble { padding: 9px 13px; border: 1px solid var(--border); border-radius: 14px 14px 4px 14px; background: var(--surface); }
+.assistant-composer { display: flex; flex: none; align-items: flex-end; gap: 10px; padding: 10px 14px 14px; border-top: 1px solid var(--border); }
+.assistant-composer textarea { flex: 1; min-width: 0; resize: none; }
 .assistant-page p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.assistant-error { color: var(--danger); }
+.assistant-page .assistant-error { color: var(--danger); margin: 6px 14px; }
 .assistant-comparison { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
 .assistant-version { min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
 .assistant-version h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }

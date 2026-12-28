@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { buildGraderPrompt, buildGraderMessages, formatChatPrompt, gradeLiteralAnswer, parseGraderResult, GRADER_OUTPUT_TOKEN_BUDGET, GRADER_GRAMMAR, GRADER_JSON_SCHEMA } from './grader';
 import type { GraderTemplate, GradingExample } from './grader';
-import { ASSISTANT_SCHEMA, ASSISTANT_SYSTEM, ASSISTANT_TOKEN_BUDGET } from './assistantPolicy';
+import { ASSISTANT_SCHEMA, ASSISTANT_SYSTEM, ASSISTANT_TOKEN_BUDGET, parseAssistantResponse, serializeAssistantRequest } from './assistantPolicy';
 
 type NativeLlamaModule = typeof import('llama-cpp-capacitor');
 
@@ -943,17 +943,8 @@ export async function judgeAnswerWithLlm(
 
 // ---- Status (for the AI settings page) ----
 
-function parseAssistantResponse(text: string): unknown {
-    try {
-        return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-    } catch {
-        throw new Error('The model returned an invalid response. Try a smaller request.');
-    }
-}
-
-export async function askQuizAssistant(request: object): Promise<unknown> {
-    const data = JSON.stringify(request).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
-        .replace(/｜/g, '\\uff5c');
+export async function askQuizAssistant(request: object) {
+    const data = serializeAssistantRequest(request);
     if (data.length > 4200) throw new Error('Review fewer quizzes or shorten the request.');
     if (currentConfig.mode === 'online') {
         const result = await serverFetch('assistant', { data });

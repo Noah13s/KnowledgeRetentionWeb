@@ -1,10 +1,6 @@
 # Quiz assistant
 
-Open **Assistant** from the app's bottom navigation.
-
-- **Find quizzes** searches quiz text and category names in the selected scope and shows matching questions.
-- **Review grammar** proposes corrections for two quizzes at a time. Use **Next** to review another batch.
-- **Make changes** accepts requests to create, edit or remove quizzes. Select the destination category before asking for a new quiz.
+Open **Assistant** from the app's bottom navigation and type a message. Ask a general question, look up a quiz by topic, request a grammar check, or describe quizzes you want to add, edit or remove. Name a category in your message when it matters. The assistant uses recent messages to interpret follow-up requests and reviews a few relevant quizzes per reply.
 
 Review the current and proposed text on each card. Use **Apply change**, **Approve removal** or **Discard**. If the underlying quiz changed since a proposal was drafted, generate a fresh proposal. Check generated facts and answers before approving.
 
@@ -14,7 +10,7 @@ The assistant follows the **AI Grader** mode in Settings. Online mode runs the e
 
 Each app installation stores its own quiz library. The MCP server reads an exported snapshot and produces proposals for that installation to review.
 
-1. In **Assistant → External assistant**, choose **Export quiz text for MCP**. Save the JSON on the computer that will run MCP. The file includes questions, answers, explanations and category paths. Treat it as private.
+1. In **Assistant → Import or export**, choose **Export quiz text for MCP**. Save the JSON on the computer that will run MCP. The file includes questions, answers, explanations and category paths. Treat it as private.
 2. From the repository with Node.js 22.18 or newer, run `npm ci`. Configure a local MCP client to launch the following command over stdio. Use absolute paths when the client launches from a different directory.
 
    ```powershell

@@ -1,30 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import PageHeader from '../../components/PageHeader';
 import { askQuizAssistant } from '../../lib/localLlm';
 import { applyApprovedChange, displayListing, readAssistantLibrary } from '../../lib/quizAssistantStorage';
-import { applyQuizText, getQuizText, parseQuizText, readProposalFile, searchLibrary } from '../../lib/quizProposals';
-import type { QuizChange, QuizListing, QuizText } from '../../lib/quizProposals';
+import { buildAssistantContext } from '../../lib/quizAssistantContext';
+import type { ChatLine } from '../../lib/quizAssistantContext';
+import { applyQuizText, getQuizText, parseQuizText, readProposalFile } from '../../lib/quizProposals';
+import type { QuizChange, QuizText } from '../../lib/quizProposals';
 import { usePersistentState } from '../../lib/usePersistentState';
 import './QuizAssistant.css';
 
 type Library = Awaited<ReturnType<typeof readAssistantLibrary>>;
-type Task = 'search' | 'grammar' | 'changes';
-type Preview = { change: QuizChange; before?: QuizText; after?: QuizText; category: string };
-const reviewSize = 2;
+type Preview = { change: QuizChange; before?: QuizText; after?: QuizText; category: string; status?: 'Applied' | 'Discarded' };
+type Message = ChatLine & { previews?: Preview[] };
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function preparePreview(change: QuizChange, library: Library): Preview {
     if (change.action === 'create') {
-        if (!library.categories.some(option => option.path === change.category)) throw new Error('Choose an existing category.');
+        if (!library.categories.some(option => option.path === change.category)) throw new Error('The proposed category was not found.');
         return { change, after: getQuizText(applyQuizText(change.text)), category: change.category };
     }
     const row = library.rows.find(item => item.id === change.id);
-    if (!row || row.revision !== change.revision) throw new Error('A proposed quiz has changed. Generate a fresh proposal.');
-    const before = getQuizText(row.quiz);
+    if (!row || row.revision !== change.revision) throw new Error('The quiz has changed. Ask for a fresh proposal.');
     return {
-        change, before, category: row.category,
+        change, before: getQuizText(row.quiz), category: row.category,
         ...(change.action === 'edit' ? { after: getQuizText(applyQuizText(change.text, row.quiz)) } : {}),
     };
 }
@@ -42,15 +42,13 @@ function QuizTextPreview({ label, text }: { label: string; text: QuizText }) {
 
 export default function QuizAssistant() {
     const [library, setLibrary] = useState<Library | null>(null);
-    const [task, setTask] = useState<Task>('search');
-    const [category, setCategory] = useState<string | null>(null);
-    const [request, setRequest] = useState('');
-    const [message, setMessage] = useState('');
-    const [error, setError] = useState('');
+    const [draft, setDraft] = usePersistentState('quizAssistant.draft', '');
+    const [messages, setMessages] = usePersistentState<Message[]>('quizAssistant.chat', []);
+    const [recentQuizIds, setRecentQuizIds] = usePersistentState<string[]>('quizAssistant.recentQuizzes', []);
     const [busy, setBusy] = usePersistentState('quizAssistant.busy', false);
-    const [matches, setMatches] = useState<QuizListing[]>([]);
-    const [proposals, setProposals] = usePersistentState<Preview[]>('quizAssistant.proposals', []);
-    const [batch, setPage] = useState(0);
+    const [thinking, setThinking] = usePersistentState('quizAssistant.thinking', false);
+    const [error, setError] = useState('');
+    const end = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         let mounted = true;
@@ -59,75 +57,76 @@ export default function QuizAssistant() {
         return () => { mounted = false; };
     }, []);
 
-    const scoped = library?.rows.filter(row => category === null || row.category === category ||
-        (category !== '' && row.category.startsWith(category + '/'))) ?? [];
-    const pages = Math.ceil(scoped.length / reviewSize);
-    const page = Math.min(batch, Math.max(0, pages - 1));
+    useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length, thinking]);
 
-    async function run() {
-        if (!library || busy || (task !== 'grammar' && !request.trim())) return;
+    async function send() {
+        const request = draft.trim();
+        if (!request || !library || busy) return;
         setBusy(true);
-        setMessage('');
+        setThinking(true);
+        setDraft('');
         setError('');
-        setMatches([]);
+        setMessages(previous => [...previous, { role: 'user', text: request }]);
         try {
-            const found = task === 'grammar' ? scoped.slice(page * reviewSize, (page + 1) * reviewSize)
-                : searchLibrary(scoped, request, task === 'search' ? 8 : 3);
-            if (task === 'search' && !found.length) {
-                setMessage('No quizzes matched. Try a topic or a quiz title.');
-                return;
-            }
-            if (task === 'search') setMatches(found.map(displayListing));
-            const candidates = found.slice(0, task === 'search' ? 3 : found.length);
-            const result = await askQuizAssistant({
-                task, request: task === 'grammar' ? `Review the grammar of these quizzes. ${request.trim()}`.trim() : request.trim(),
-                category: category ?? '', quizzes: candidates.map((row, index) => ({
-                    key: String(index + 1), format: row.format, ...getQuizText(row.quiz),
-                })),
-            }) as { message?: unknown; changes?: unknown };
-            if (typeof result?.message !== 'string' || !Array.isArray(result.changes) || result.changes.length > 3) {
-                throw new Error('The model returned an invalid response. Try a smaller request.');
-            }
+            const { payload, candidates } = buildAssistantContext(request, messages, library.rows,
+                library.categories.map(option => option.path), recentQuizIds);
+            const result = await askQuizAssistant(payload);
             const previews: Preview[] = [];
-            const invalid: string[] = [];
-            if (task !== 'search') for (const change of result.changes) {
+            for (const value of result.changes) {
                 try {
-                    if (task === 'grammar' && change?.action !== 'edit') throw new Error('Grammar review only supports edits.');
-                    if (change?.action === 'create') {
-                        previews.push(preparePreview({ action: 'create', category: category ?? '', text: parseQuizText(change) }, library));
+                    if (!value || typeof value !== 'object') throw new Error('The assistant returned an invalid proposal.');
+                    const change = value as Record<string, unknown>;
+                    if (change.action === 'create') {
+                        const category = typeof change.category === 'string' && change.category ? change.category : payload.category;
+                        if (!payload.categories.includes(category)) throw new Error('The proposed category was not found.');
+                        previews.push(preparePreview({ action: 'create', category, text: parseQuizText(change) }, library));
                         continue;
                     }
-                    if (!/^[1-3]$/.test(change?.key ?? '')) throw new Error('The model did not identify a quiz.');
-                    const row = candidates[Number(change.key) - 1];
-                    if (!row) throw new Error('The model selected a quiz outside the current results.');
+                    const row = candidates.find((_, index) => change.key === String(index + 1));
+                    if (!row) throw new Error('The assistant could not identify a quiz for this change.');
                     const target = { id: row.id, revision: row.revision };
-                    const text = change.action === 'edit' ? parseQuizText(change) : null;
                     if (change.action === 'delete') previews.push(preparePreview({ action: 'delete', ...target }, library));
-                    else if (text) {
-                        const original = getQuizText(row.quiz);
-                        if (task === 'grammar') text.name = original.name;
-                        if (JSON.stringify(text) !== JSON.stringify(original)) {
+                    else if (change.action === 'edit') {
+                        const text = parseQuizText(change);
+                        if (JSON.stringify(text) !== JSON.stringify(getQuizText(row.quiz))) {
                             previews.push(preparePreview({ action: 'edit', ...target, text }, library));
                         }
-                    } else throw new Error('Unknown proposed change.');
-                } catch (reason) { invalid.push(describe(reason)); }
+                    } else throw new Error('The assistant proposed an unsupported change.');
+                } catch (reason) { setError(describe(reason)); }
             }
-            if (invalid.length) setError(`${invalid.length} invalid proposals skipped. ${invalid[0]}`);
-            setMessage(result.message.slice(0, 1200));
-            setProposals(previous => [...previous, ...previews]);
+            const quizIds = previews.flatMap(({ change }) => change.action === 'create' ? [] : [change.id]);
+            const mentioned = quizIds.length ? quizIds : candidates.slice(0, payload.matchCount).map(row => row.id);
+            if (mentioned.length) setRecentQuizIds(mentioned);
+            const reply = result.message.trim().slice(0, 3600);
+            setMessages(previous => [...previous, {
+                role: 'assistant', text: reply || (previews.length ? 'Review the proposed changes below.' : 'I didn’t get a reply. Try asking again.'),
+                previews,
+            }]);
         } catch (reason) {
             setError(describe(reason));
-        } finally { setBusy(false); }
+            setDraft(request);
+        } finally { setBusy(false); setThinking(false); }
     }
 
-    async function approve(index: number) {
-        if (busy) return;
+    function updatePreview(messageIndex: number, previewIndex: number, status: Preview['status']) {
+        setMessages(previous => previous.map((entry, index) => index === messageIndex ? {
+            ...entry, previews: entry.previews?.map((preview, position) => position === previewIndex ? { ...preview, status } : preview),
+        } : entry));
+    }
+
+    async function approve(messageIndex: number, previewIndex: number) {
+        const preview = messages[messageIndex].previews?.[previewIndex];
+        if (busy || !preview || preview.status) return;
         setBusy(true);
         setError('');
         try {
-            await applyApprovedChange(proposals[index].change);
-            setProposals(previous => previous.filter((_, position) => position !== index));
-            setMessage('Change applied.');
+            const id = await applyApprovedChange(preview.change);
+            if (id) setRecentQuizIds([id]);
+            else if (preview.change.action === 'delete') {
+                const removedId = preview.change.id;
+                setRecentQuizIds(ids => ids.filter(id => id !== removedId));
+            }
+            updatePreview(messageIndex, previewIndex, 'Applied');
             setLibrary(await readAssistantLibrary());
         } catch (reason) { setError(describe(reason)); }
         finally { setBusy(false); }
@@ -142,7 +141,7 @@ export default function QuizAssistant() {
             const path = 'knowledge-quiz-library.json';
             if (Capacitor.isNativePlatform()) {
                 await Filesystem.writeFile({ path, data, directory: Directory.Documents, encoding: Encoding.UTF8 });
-                setMessage(`Saved Documents/${path}.`);
+                setMessages(previous => [...previous, { role: 'assistant', text: `Saved Documents/${path}.` }]);
             } else {
                 const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
                 const link = document.createElement('a');
@@ -156,65 +155,24 @@ export default function QuizAssistant() {
 
     async function importProposals(file?: File) {
         if (!file || !library || busy) return;
+        setBusy(true);
         setError('');
         try {
             if (file.size > 1_000_000) throw new Error('The proposal file is too large.');
             const changes = readProposalFile(await file.text());
             const current = await readAssistantLibrary();
             setLibrary(current);
-            const next = changes.map(change => preparePreview(change, current));
-            setProposals(previous => [...previous, ...next]);
-            setMessage(`${next.length} changes ready for review.`);
+            const previews = changes.map(change => preparePreview(change, current));
+            setMessages(previous => [...previous, { role: 'assistant', text: 'Imported proposals', previews }]);
         } catch (reason) { setError(describe(reason)); }
+        finally { setBusy(false); }
     }
 
     return <div className="screen">
         <PageHeader title="Quiz assistant" />
-        <main className="screen-scroll assistant-page">
-            <section className="card-panel stack">
-                <div className="segmented-control" aria-label="Assistant task">
-                    {([['search', 'Find quizzes'], ['grammar', 'Review grammar'], ['changes', 'Make changes']] as const).map(([id, label]) =>
-                        <button key={id} disabled={busy} className={task === id ? 'active' : ''} aria-pressed={task === id}
-                            onClick={() => { setTask(id); setPage(0); }}>{label}</button>)}
-                </div>
-                <label htmlFor="assistant-category">Category</label>
-                <select id="assistant-category" disabled={busy} value={category ?? '*'}
-                    onChange={event => { setCategory(event.target.value === '*' ? null : event.target.value); setPage(0); }}>
-                    <option value="*">All categories</option>
-                    {library?.categories.map(option => <option key={option.path} value={option.path}>{option.path || 'Uncategorized'}</option>)}
-                </select>
-                <label htmlFor="assistant-request">{task === 'search' ? 'Topic or quiz title' : task === 'grammar' ? 'Instructions (optional)' : 'What should change?'}</label>
-                <textarea id="assistant-request" rows={3} maxLength={1000} value={request} disabled={busy} onChange={event => setRequest(event.target.value)} />
-                <div className="inline-actions">
-                    <button className="button-primary" disabled={busy || !library || (task === 'grammar' ? !pages : !request.trim())}
-                        onClick={() => void run()}>{busy ? 'Working…' : task === 'search' ? 'Search' : task === 'grammar' ? 'Review batch' : 'Preview changes'}</button>
-                    {task === 'grammar' && pages > 0 && <>
-                        <button type="button" disabled={busy || page <= 0} onClick={() => setPage(page - 1)}>Previous</button>
-                        <span>Batch {page + 1} of {pages}</span>
-                        <button type="button" disabled={busy || page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
-                    </>}
-                </div>
-            </section>
-            {error && <p className="assistant-error" role="alert">{error}</p>}
-            {message && <p role="status">{message}</p>}
-            {!!matches.length && <section className="card-panel">
-                <h2 className="section-title">Matches</h2>
-                <ul>{matches.map(row => <li key={row.id}><strong>{row.name}</strong> · {row.category || 'Uncategorized'}<br />{row.question}</li>)}</ul>
-            </section>}
-            {proposals.map((preview, index) => <article className="card-panel stack" key={index}>
-                <h2 className="section-title">{preview.change.action === 'create' ? 'Add quiz' : preview.change.action === 'delete' ? 'Remove quiz' : 'Edit quiz'} · {preview.category || 'Uncategorized'}</h2>
-                <div className="assistant-comparison">
-                    {preview.before && <QuizTextPreview label="Current" text={preview.before} />}
-                    {preview.after && <QuizTextPreview label="Proposed" text={preview.after} />}
-                </div>
-                <div className="inline-actions">
-                    <button disabled={busy} className={preview.change.action === 'delete' ? 'button-danger' : 'button-primary'}
-                        onClick={() => void approve(index)}>{preview.change.action === 'delete' ? 'Approve removal' : 'Apply change'}</button>
-                    <button disabled={busy} onClick={() => setProposals(previous => previous.filter((_, position) => position !== index))}>Discard</button>
-                </div>
-            </article>)}
-            <details className="disclosure">
-                <summary>External assistant</summary>
+        <div className="assistant-page">
+            <details className="disclosure assistant-mcp">
+                <summary>Import or export</summary>
                 <div className="disclosure__content stack">
                     <button disabled={busy || !library} onClick={() => void exportLibrary()}>Export quiz text for MCP</button>
                     <label htmlFor="assistant-import">Import proposed changes</label>
@@ -225,6 +183,37 @@ export default function QuizAssistant() {
                     }} />
                 </div>
             </details>
-        </main>
+            <main className="screen-scroll assistant-chat" aria-label="Conversation">
+                {!messages.length && <p className="assistant-empty">Ask about your quizzes or tell me what you’d like to change.</p>}
+                {messages.map((entry, messageIndex) => <div key={messageIndex} className={`assistant-turn assistant-turn--${entry.role}`}>
+                    <p className="assistant-bubble" aria-label={entry.role === 'user' ? 'You' : 'Assistant'}>{entry.text}</p>
+                    {entry.previews?.map((preview, previewIndex) => <article className="card-panel stack" key={previewIndex}>
+                        <h2 className="section-title">{preview.change.action === 'create' ? 'Add quiz' : preview.change.action === 'delete' ? 'Remove quiz' : 'Edit quiz'} · {preview.category || 'Uncategorized'}</h2>
+                        <div className="assistant-comparison">
+                            {preview.before && <QuizTextPreview label="Current" text={preview.before} />}
+                            {preview.after && <QuizTextPreview label="Proposed" text={preview.after} />}
+                        </div>
+                        {preview.status ? <p role="status">{preview.status}</p> : <div className="inline-actions">
+                            <button disabled={busy} className={preview.change.action === 'delete' ? 'button-danger' : 'button-primary'}
+                                onClick={() => void approve(messageIndex, previewIndex)}>{preview.change.action === 'delete' ? 'Approve removal' : 'Apply change'}</button>
+                            <button disabled={busy} onClick={() => updatePreview(messageIndex, previewIndex, 'Discarded')}>Discard</button>
+                        </div>}
+                    </article>)}
+                </div>)}
+                {thinking && <p role="status">Thinking…</p>}
+                <div ref={end} />
+            </main>
+            {error && <p className="assistant-error" role="alert">{error}</p>}
+            <form className="assistant-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+                <textarea aria-label="Message" placeholder="Message the assistant" rows={2} maxLength={1000} value={draft}
+                    onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+                        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            void send();
+                        }
+                    }} />
+                <button className="button-primary" disabled={busy || !library || !draft.trim()}>Send</button>
+            </form>
+        </div>
     </div>;
 }

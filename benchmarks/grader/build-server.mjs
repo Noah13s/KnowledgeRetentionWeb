@@ -23,7 +23,7 @@ const assistantCode = ts.transpileModule(await fs.readFile('src/lib/assistantPol
 const assistant = await import('data:text/javascript;base64,' + Buffer.from(assistantCode).toString('base64'));
 await fs.writeFile(`${root}/policy.json`, JSON.stringify({
   system: policy.GRADER_SYSTEM_PROMPT, schema: policy.GRADER_JSON_SCHEMA,
-  assistantSystem: assistant.ASSISTANT_SYSTEM,
+  assistantSystem: assistant.ASSISTANT_LEGACY_SYSTEM, assistantChatSystem: assistant.ASSISTANT_SYSTEM,
   assistantBudget: assistant.ASSISTANT_TOKEN_BUDGET,
 }, null, 2) + '\n');
 const child = spawn('cmd.exe', ['/d', '/c', 'android\\gradlew.bat', '-p', root, 'installDist', '--quiet'], { stdio: 'inherit', windowsHide: true });
