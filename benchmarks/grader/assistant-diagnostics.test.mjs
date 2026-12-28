@@ -10,9 +10,8 @@ const source = (await readFile('src/lib/assistantDiagnostics.ts', 'utf8'))
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const url = 'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64');
 
-test('developer diagnostics are opt-in, redact credentials and rotate across app starts', async () => {
+test('developer diagnostics start automatically in a fresh Android installation and rotate across app starts', async () => {
     const files = new Map();
-    const enabled = 'dev-diagnostics/assistant.enabled';
     const active = 'dev-diagnostics/assistant.jsonl';
     const previous = 'dev-diagnostics/assistant.previous.jsonl';
     const missing = () => Object.assign(new Error('File does not exist'), { code: 'OS-PLUG-FILE-0008' });
@@ -27,15 +26,16 @@ test('developer diagnostics are opt-in, redact credentials and rotate across app
             if (data === undefined) throw missing();
             return { size: Buffer.byteLength(data) };
         },
-        writeFile: async options => { check(options); files.set(options.path, options.data); },
+        writeFile: async options => {
+            check(options);
+            if (files.size === 0) assert.equal(options.recursive, true);
+            files.set(options.path, options.data);
+        },
         appendFile: async options => { files.set(options.path, check(options) + options.data); },
         readFile: async options => ({ data: check(options) }),
     } };
     try {
         const { recordAssistantDiagnostic } = await import(url);
-        await recordAssistantDiagnostic({ traceId: 'disabled', event: 'request', input: 'Should not be recorded.' });
-        assert.equal(files.size, 0);
-        files.set(enabled, '');
         const key = 'private-test-key';
         await recordAssistantDiagnostic({ traceId: 'credentials', event: 'request', input: `Known ${key}; Bearer another-secret; ${'a'.repeat(64)}` }, key);
         const first = JSON.parse(files.get(active));
@@ -57,9 +57,8 @@ test('developer diagnostics are opt-in, redact credentials and rotate across app
         assert.equal(rows.at(-1).elapsedMs, 59);
         assert(rows.at(-1).output.endsWith('…'));
 
-        files.delete(enabled);
-        await restarted.recordAssistantDiagnostic({ traceId: 'disabled-again', event: 'reply' });
-        assert.equal(files.get(active), segments[1]);
+        await restarted.recordAssistantDiagnostic({ traceId: 'next', event: 'reply' });
+        assert.equal(JSON.parse(files.get(active).trim().split('\n').at(-1)).traceId, 'next');
     } finally {
         delete globalThis.assistantDiagnosticsFixture;
     }

@@ -44,8 +44,6 @@ function clip(text: string | undefined, length: number, secret: string) {
 }
 
 async function writeNative(line: string, length: number) {
-    try { await Filesystem.stat(file('assistant.enabled')); }
-    catch { return; }
     const current = file(activeFile);
     let size: number;
     try { size = (await Filesystem.stat(current)).size; }
@@ -54,7 +52,7 @@ async function writeNative(line: string, length: number) {
         if (detail.code !== 'OS-PLUG-FILE-0008' && !/not found|does not exist|no such file/i.test(detail.message ?? '')) {
             throw error;
         }
-        await Filesystem.writeFile({ ...current, data: line });
+        await Filesystem.writeFile({ ...current, data: line, recursive: true });
         return;
     }
     if (size + length <= segmentLimit) {
@@ -83,7 +81,6 @@ function writeWeb(line: string) {
 
 export function recordAssistantDiagnostic(event: DiagnosticEvent, secret = '') {
     const native = Capacitor.getPlatform() === 'android';
-    if (!native && (!import.meta.env.DEV || import.meta.env.VITE_ASSISTANT_DIAGNOSTICS !== '1')) return;
     const time = new Date().toISOString();
     const record = {
         version: 1, time, ...event,
