@@ -81,6 +81,7 @@ npx cap run android
 - `docs/grader-speed-2026-10-01.md` - OnePlus GPU/CPU measurements and background grading preparation
 - `docs/grading-modes-2026-10-03.md` - online/offline setup, server deployment, measured response times, and phone verification
 - `docs/gpu-lifetime-2026-10-03.md` - foreground sessions, GPU release, and shared server verification
+- `docs/assistant-diagnostics.md` - bounded developer traces for assistant requests and proposal decisions
 - `docs/category-exclusions-sounds-2026-10-03.md` - category activation, sound controls, phone checks, and deployment
 - `docs/quiz-moves-2026-10-06.md` - quiz moves, destination safeguards, editor checks, and APK installation
 - `docs/web-images-2026-10-07.md` - photo search, reviewed random images, preloading, provider limitations and APK installation

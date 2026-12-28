@@ -3,6 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { buildGraderPrompt, buildGraderMessages, formatChatPrompt, gradeLiteralAnswer, parseGraderResult, GRADER_OUTPUT_TOKEN_BUDGET, GRADER_GRAMMAR, GRADER_JSON_SCHEMA } from './grader';
 import type { GraderTemplate, GradingExample } from './grader';
 import { ASSISTANT_SCHEMA, ASSISTANT_SYSTEM, ASSISTANT_TOKEN_BUDGET, parseAssistantResponse, serializeAssistantRequest } from './assistantPolicy';
+import { recordAssistantDiagnostic } from './assistantDiagnostics';
 
 type NativeLlamaModule = typeof import('llama-cpp-capacitor');
 
@@ -941,21 +942,20 @@ export async function judgeAnswerWithLlm(
     });
 }
 
-// ---- Status (for the AI settings page) ----
+// ---- Quiz assistant ----
 
-export async function askQuizAssistant(request: object) {
-    const data = serializeAssistantRequest(request);
+async function generateAssistantReply(data: string) {
     if (data.length > 4200) throw new Error('Review fewer quizzes or shorten the request.');
     if (currentConfig.mode === 'online') {
         const result = await serverFetch('assistant', { data });
         if (typeof result.text !== 'string') throw new Error('The server returned an invalid assistant response.');
-        return parseAssistantResponse(result.text);
+        return result.text;
     }
     return serializeLlmOperation(async () => {
         const context = await getContext();
         if (usesLiteRtModel()) {
             const result = await OfflineGrader.assist({ system: ASSISTANT_SYSTEM, data });
-            return parseAssistantResponse(result.text);
+            return result.text;
         }
         const prompt = formatChatPrompt(ASSISTANT_SYSTEM, data, getGraderTemplate());
         if (context.tokenize && (await context.tokenize(prompt)).tokens.length + ASSISTANT_TOKEN_BUDGET >= currentConfig.n_ctx) {
@@ -968,9 +968,37 @@ export async function askQuizAssistant(request: object) {
         if (result.truncated || result.context_full || result.interrupted || result.stopped_limit) {
             throw new Error('The assistant could not finish. Try reviewing fewer quizzes.');
         }
-        return parseAssistantResponse(result.text ?? result.content ?? '');
+        return result.text ?? result.content ?? '';
     });
 }
+
+export async function askQuizAssistant(request: object, traceId = crypto.randomUUID()) {
+    const data = serializeAssistantRequest(request);
+    const runtime = getLlmRuntime();
+    const model = runtime === 'server' ? 'Gemma 4 E4B' :
+        runtime === 'ollama' ? currentConfig.ollamaModel : getModelFileName(currentConfig.modelUrl);
+    const secret = currentConfig.serverToken.trim();
+    const started = performance.now();
+    const trace = { traceId, runtime, model };
+    void recordAssistantDiagnostic({ ...trace, event: 'request', input: data }, secret);
+    let output: string | undefined;
+    try {
+        output = await generateAssistantReply(data);
+        const reply = parseAssistantResponse(output);
+        void recordAssistantDiagnostic({
+            ...trace, event: 'reply', output, elapsedMs: Math.round(performance.now() - started), proposalCount: reply.changes.length,
+        }, secret);
+        return reply;
+    } catch (reason) {
+        void recordAssistantDiagnostic({
+            ...trace, event: 'request_failed', output, elapsedMs: Math.round(performance.now() - started),
+            error: reason instanceof Error ? reason.message : String(reason),
+        }, secret);
+        throw reason;
+    }
+}
+
+// ---- Status (for the AI settings page) ----
 
 export interface LlmStatus {
     runtime: 'server' | 'ollama' | 'native';

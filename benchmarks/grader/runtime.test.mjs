@@ -12,6 +12,7 @@ const source = (await fs.readFile('src/lib/localLlm.ts', 'utf8'))
   .replace("import { Filesystem, Directory } from '@capacitor/filesystem';", 'const Filesystem = globalThis.mockFiles; const Directory = { Data: "DATA" };')
   .replaceAll("from './grader'", `from '${policyUrl}'`)
   .replaceAll("from './assistantPolicy'", `from '${assistantUrl}'`)
+  .replace("import { recordAssistantDiagnostic } from './assistantDiagnostics';", 'const recordAssistantDiagnostic = event => globalThis.assistantDiagnosticEvents?.push(event);')
   .replaceAll("import('llama-cpp-capacitor')", 'Promise.resolve(globalThis.mockNative)');
 let sequence = 0;
 function environment(saved = null) {
@@ -37,6 +38,7 @@ test('assistant uses authenticated online requests and keeps offline requests on
     const originalFetch = globalThis.fetch;
     const output = { message: 'No changes', changes: [] };
     const calls = [];
+    const diagnostics = globalThis.assistantDiagnosticEvents = [];
     globalThis.mockLiteRt = {
         initialize: async () => ({ size: 1 }), release: async () => {},
         assist: async ({ data, system }) => {
@@ -56,12 +58,23 @@ test('assistant uses authenticated online requests and keeps offline requests on
     };
     try {
         const app = await load();
-        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }), output);
+        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }, 'test-online'), output);
         await app.setLlmConfig({ mode: 'offline' });
         const count = calls.length;
-        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }), output);
+        assert.deepEqual(await app.askQuizAssistant({ request: 'Review' }, 'test-offline'), output);
         assert.equal(calls.length, count);
-    } finally { globalThis.fetch = originalFetch; }
+        assert.deepEqual(diagnostics.map(({ traceId, runtime, event }) => ({ traceId, runtime, event })), [
+            { traceId: 'test-online', runtime: 'server', event: 'request' },
+            { traceId: 'test-online', runtime: 'server', event: 'reply' },
+            { traceId: 'test-offline', runtime: 'native', event: 'request' },
+            { traceId: 'test-offline', runtime: 'native', event: 'reply' },
+        ]);
+        assert.equal(diagnostics[1].proposalCount, 0);
+        assert(diagnostics[1].elapsedMs >= 0);
+    } finally {
+        globalThis.fetch = originalFetch;
+        delete globalThis.assistantDiagnosticEvents;
+    }
 });
 
 test('online grading uses only the authenticated server, then offline mode stops all server calls', async () => {

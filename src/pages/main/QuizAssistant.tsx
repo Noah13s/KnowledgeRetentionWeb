@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import PageHeader from '../../components/PageHeader';
+import { recordAssistantDiagnostic } from '../../lib/assistantDiagnostics';
 import { askQuizAssistant } from '../../lib/localLlm';
 import { applyApprovedChange, displayListing, readAssistantLibrary } from '../../lib/quizAssistantStorage';
 import { buildAssistantContext } from '../../lib/quizAssistantContext';
@@ -13,7 +14,7 @@ import './QuizAssistant.css';
 
 type Library = Awaited<ReturnType<typeof readAssistantLibrary>>;
 type Preview = { change: QuizChange; before?: QuizText; after?: QuizText; category: string; status?: 'Applied' | 'Discarded' };
-type Message = ChatLine & { previews?: Preview[] };
+type Message = ChatLine & { previews?: Preview[]; traceId?: string };
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function preparePreview(change: QuizChange, library: Library): Preview {
@@ -67,32 +68,44 @@ export default function QuizAssistant() {
         setDraft('');
         setError('');
         setMessages(previous => [...previous, { role: 'user', text: request }]);
+        const traceId = crypto.randomUUID();
         try {
             const { payload, candidates } = buildAssistantContext(request, messages, library.rows,
                 library.categories.map(option => option.path), recentQuizIds);
-            const result = await askQuizAssistant(payload);
+            const result = await askQuizAssistant(payload, traceId);
             const previews: Preview[] = [];
-            for (const value of result.changes) {
+            const addPreview = (change: QuizChange, sourceIndex: number) => {
+                const proposalIndex = previews.length;
+                previews.push(preparePreview(change, library));
+                void recordAssistantDiagnostic({
+                    traceId, event: 'proposal', outcome: 'ready', action: change.action, proposalIndex, sourceIndex,
+                });
+            };
+            for (const [sourceIndex, value] of result.changes.entries()) {
                 try {
                     if (!value || typeof value !== 'object') throw new Error('The assistant returned an invalid proposal.');
                     const change = value as Record<string, unknown>;
                     if (change.action === 'create') {
                         const category = typeof change.category === 'string' && change.category ? change.category : payload.category;
                         if (!payload.categories.includes(category)) throw new Error('The proposed category was not found.');
-                        previews.push(preparePreview({ action: 'create', category, text: parseQuizText(change) }, library));
+                        addPreview({ action: 'create', category, text: parseQuizText(change) }, sourceIndex);
                         continue;
                     }
                     const row = candidates.find((_, index) => change.key === String(index + 1));
                     if (!row) throw new Error('The assistant could not identify a quiz for this change.');
                     const target = { id: row.id, revision: row.revision };
-                    if (change.action === 'delete') previews.push(preparePreview({ action: 'delete', ...target }, library));
+                    if (change.action === 'delete') addPreview({ action: 'delete', ...target }, sourceIndex);
                     else if (change.action === 'edit') {
                         const text = parseQuizText(change);
                         if (JSON.stringify(text) !== JSON.stringify(getQuizText(row.quiz))) {
-                            previews.push(preparePreview({ action: 'edit', ...target, text }, library));
+                            addPreview({ action: 'edit', ...target, text }, sourceIndex);
                         }
                     } else throw new Error('The assistant proposed an unsupported change.');
-                } catch (reason) { setError(describe(reason)); }
+                } catch (reason) {
+                    const error = describe(reason);
+                    void recordAssistantDiagnostic({ traceId, event: 'proposal', outcome: 'invalid', sourceIndex, error });
+                    setError(error);
+                }
             }
             const quizIds = previews.flatMap(({ change }) => change.action === 'create' ? [] : [change.id]);
             const mentioned = quizIds.length ? quizIds : candidates.slice(0, payload.matchCount).map(row => row.id);
@@ -100,7 +113,7 @@ export default function QuizAssistant() {
             const reply = result.message.trim().slice(0, 3600);
             setMessages(previous => [...previous, {
                 role: 'assistant', text: reply || (previews.length ? 'Review the proposed changes below.' : 'I didn’t get a reply. Try asking again.'),
-                previews,
+                previews, traceId,
             }]);
         } catch (reason) {
             setError(describe(reason));
@@ -114,19 +127,31 @@ export default function QuizAssistant() {
         } : entry));
     }
 
+    function recordDecision(messageIndex: number, proposalIndex: number, outcome: 'applied' | 'discarded' | 'apply_failed', error?: string) {
+        const message = messages[messageIndex];
+        const action = message.previews?.[proposalIndex]?.change.action;
+        if (message.traceId && action) {
+            void recordAssistantDiagnostic({ traceId: message.traceId, event: 'proposal', proposalIndex, action, outcome, error });
+        }
+    }
+
     async function approve(messageIndex: number, previewIndex: number) {
         const preview = messages[messageIndex].previews?.[previewIndex];
         if (busy || !preview || preview.status) return;
         setBusy(true);
         setError('');
         try {
-            const id = await applyApprovedChange(preview.change);
+            const id = await applyApprovedChange(preview.change).catch(reason => {
+                recordDecision(messageIndex, previewIndex, 'apply_failed', describe(reason));
+                throw reason;
+            });
             if (id) setRecentQuizIds([id]);
             else if (preview.change.action === 'delete') {
                 const removedId = preview.change.id;
                 setRecentQuizIds(ids => ids.filter(id => id !== removedId));
             }
             updatePreview(messageIndex, previewIndex, 'Applied');
+            recordDecision(messageIndex, previewIndex, 'applied');
             setLibrary(await readAssistantLibrary());
         } catch (reason) { setError(describe(reason)); }
         finally { setBusy(false); }
@@ -155,6 +180,7 @@ export default function QuizAssistant() {
 
     async function importProposals(file?: File) {
         if (!file || !library || busy) return;
+        const traceId = crypto.randomUUID();
         setBusy(true);
         setError('');
         try {
@@ -163,8 +189,17 @@ export default function QuizAssistant() {
             const current = await readAssistantLibrary();
             setLibrary(current);
             const previews = changes.map(change => preparePreview(change, current));
-            setMessages(previous => [...previous, { role: 'assistant', text: 'Imported proposals', previews }]);
-        } catch (reason) { setError(describe(reason)); }
+            previews.forEach(({ change }, proposalIndex) => {
+                void recordAssistantDiagnostic({
+                    traceId, event: 'proposal', source: 'import', outcome: 'ready', action: change.action, proposalIndex,
+                });
+            });
+            setMessages(previous => [...previous, { role: 'assistant', text: 'Imported proposals', previews, traceId }]);
+        } catch (reason) {
+            const error = describe(reason);
+            void recordAssistantDiagnostic({ traceId, event: 'proposal', source: 'import', outcome: 'invalid', error });
+            setError(error);
+        }
         finally { setBusy(false); }
     }
 
@@ -196,7 +231,10 @@ export default function QuizAssistant() {
                         {preview.status ? <p role="status">{preview.status}</p> : <div className="inline-actions">
                             <button disabled={busy} className={preview.change.action === 'delete' ? 'button-danger' : 'button-primary'}
                                 onClick={() => void approve(messageIndex, previewIndex)}>{preview.change.action === 'delete' ? 'Approve removal' : 'Apply change'}</button>
-                            <button disabled={busy} onClick={() => updatePreview(messageIndex, previewIndex, 'Discarded')}>Discard</button>
+                            <button disabled={busy} onClick={() => {
+                                updatePreview(messageIndex, previewIndex, 'Discarded');
+                                recordDecision(messageIndex, previewIndex, 'discarded');
+                            }}>Discard</button>
                         </div>}
                     </article>)}
                 </div>)}
