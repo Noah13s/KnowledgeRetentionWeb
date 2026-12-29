@@ -114,7 +114,7 @@ export default function QuizAssistant() {
                 }
             }
             const quizIds = previews.flatMap(({ change }) => change.action === 'create' ? [] : [change.id]);
-            const mentioned = quizIds.length ? quizIds : candidates.slice(0, payload.matchCount).map(row => row.id);
+            const mentioned = quizIds.length ? quizIds : candidates.map(row => row.id);
             if (mentioned.length) setRecentQuizIds(mentioned);
             const reply = result.message.trim().slice(0, 3600);
             setMessages(previous => [...previous, {
