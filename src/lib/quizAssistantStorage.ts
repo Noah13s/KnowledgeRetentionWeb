@@ -4,6 +4,8 @@ import type { QuizChange, QuizListing } from './quizProposals';
 import { getQuizCategoryOptions } from './quizCategories';
 import { invalidateQuizFilesCache, loadCategoriesJson, loadQuizJsonFiles } from './quizFiles';
 import { saveQuizToStorage } from './quizStorage';
+import { getPermanentQuizId } from './quizIdentity';
+import { withLibraryWrite } from './librarySync';
 import { markBackupNeeded } from './backupStatus';
 import { getQuizStatsKey, moveQuizHistory } from './quizStats';
 import { resetPersistentState } from './usePersistentState';
@@ -37,10 +39,6 @@ async function digest(value: string) {
     return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('');
 }
 
-function quizId(path: string, quiz: Quiz) {
-    return digest(JSON.stringify([path, quiz.quizName, quiz.question]));
-}
-
 export async function readAssistantLibrary() {
     invalidateQuizFilesCache();
     const [files, categoryData] = await Promise.all([
@@ -60,7 +58,7 @@ export async function readAssistantLibrary() {
             if (!quiz || typeof quiz.quizName !== 'string' || typeof quiz.question !== 'string' || !Array.isArray(quiz.answers)) return [];
             return [(async (): Promise<LibraryRow> => ({
                 ...getQuizText(quiz), quiz, path, index,
-                id: await quizId(path, quiz),
+                id: await getPermanentQuizId(path, quiz),
                 revision: await digest(JSON.stringify(quiz)),
                 category: categories.find(category => category.id && category.id === quiz.categoryId)?.path ?? quiz.category ?? '',
                 format: quiz.answerType,
@@ -75,6 +73,10 @@ export function displayListing(row: LibraryRow): QuizListing {
 }
 
 export async function applyApprovedChange(change: QuizChange) {
+    return withLibraryWrite(() => applyChange(change));
+}
+
+async function applyChange(change: QuizChange) {
     const { files, categories, rows } = await readAssistantLibrary();
     let savedId: string | null = null;
     if (change.action === 'create') {
@@ -82,7 +84,7 @@ export async function applyApprovedChange(change: QuizChange) {
         if (!category) throw new Error('The proposed category no longer exists.');
         const quiz = { ...applyQuizText(change.text), category: category.path, categoryId: category.id || undefined };
         const path = await saveQuizToStorage(files, quiz, null, getQuizStatsKey, io);
-        savedId = await quizId(path, quiz);
+        savedId = await getPermanentQuizId(path, quiz);
     } else {
         const targets = rows.filter(row => row.id === change.id);
         const target = targets[0];
@@ -100,7 +102,7 @@ export async function applyApprovedChange(change: QuizChange) {
             }
             invalidateQuizImageUsageCache();
         } else {
-            const edited = applyQuizText(change.text, target.quiz);
+            const edited = { ...applyQuizText(change.text, target.quiz), syncId: target.id };
             let path = file.path;
             if (edited.quizName !== target.quiz.quizName) {
                 path = await saveQuizToStorage(files, edited, target.quiz, getQuizStatsKey, io);
@@ -110,7 +112,7 @@ export async function applyApprovedChange(change: QuizChange) {
                 catch (error) { await io.write(file.path, data); throw error; }
             }
             moveQuizHistory(target.quiz, edited);
-            savedId = await quizId(path, edited);
+            savedId = await getPermanentQuizId(path, edited);
         }
     }
     invalidateQuizFilesCache();

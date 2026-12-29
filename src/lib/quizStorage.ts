@@ -1,6 +1,10 @@
 import type { Quiz } from '../pages/main/types';
 import type { LoadedQuizJsonFile } from './quizFiles';
 import { validateQuiz } from './quizValidation';
+import { getQuizStoragePath } from './quizStoragePath';
+import { getPermanentQuizId } from './quizIdentity';
+
+export { getQuizStoragePath } from './quizStoragePath';
 
 interface QuizStorageIO {
     exists: (path: string) => Promise<boolean>;
@@ -10,14 +14,6 @@ interface QuizStorageIO {
 
 function isQuiz(value: unknown): value is Quiz {
     return !!value && typeof value === 'object' && 'quizName' in value && typeof value.quizName === 'string';
-}
-
-export function getQuizStoragePath(quiz: Quiz): string {
-    const parts = (quiz.category ?? '').split('/').filter(Boolean);
-    if (!quiz.quizName.trim() || /[\\/]/.test(quiz.quizName) || [quiz.quizName, ...parts].some(part => part === '.' || part === '..' || part.includes('\\'))) {
-        throw new Error('Quiz and category names cannot contain path separators or . / .. components.');
-    }
-    return ['quizzes', ...parts, `${quiz.quizName}.json`].join('/');
 }
 
 /** Write the destination before removing old copies; preserve neighboring legacy quizzes. */
@@ -37,6 +33,8 @@ export async function saveQuizToStorage(
     if (original && !files.some(file => items(file).some(belongsToOriginal))) {
         throw new Error('The original quiz could not be found. Reload your quizzes before trying again.');
     }
+    const source = original && files.find(file => items(file).some(belongsToOriginal));
+    portable.syncId = original && source ? await getPermanentQuizId(source.path, original) : quiz.syncId ?? crypto.randomUUID();
     const collision = files.some(file => items(file).some(item => isQuiz(item) && identity(item) === newKey && !belongsToOriginal(item)));
     const destination = files.find(file => file.path === path);
     if (collision || (destination && !items(destination).some(belongsToOriginal)) || (!destination && await io.exists(path))) {
@@ -54,6 +52,7 @@ export async function saveQuizToStorage(
             if (remaining.length) await io.write(file.path, remaining);
             else await io.remove(file.path);
         }
+        quiz.syncId = portable.syncId;
         return path;
     } catch (error) {
         // Include a failed operation: a native write may have changed the file before failing.

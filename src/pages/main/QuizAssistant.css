@@ -15,3 +15,11 @@
 .assistant-version h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .assistant-version p, .assistant-version ol { margin: 6px 0 0; }
 .assistant-version ol { padding-inline-start: 22px; white-space: pre-wrap; }
+.library-sync-status {
+    flex: 0 0 auto;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: .85rem;
+}
+.library-sync-conflicts { max-height: 45vh; overflow-y: auto; }
+.library-sync-conflicts pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 13rem; overflow: auto; }

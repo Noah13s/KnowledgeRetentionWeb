@@ -15,7 +15,7 @@ This project is built with:
 
 The app includes:
 - AI Grader: select private-server grading online or local model inference offline. Both use the selected Gemma 4 E4B model.
-- [Quiz assistant](docs/quiz-assistant.md) searches the library, reviews grammar and drafts changes for approval. MCP clients can work from an exported library.
+- [Quiz assistant](docs/quiz-assistant.md) searches the library, reviews grammar and previews changes. The private ChatGPT connector can apply approved changes to the shared library.
 - Image Library: browse external image folders, import photos, create folders, rename/delete assets, and export/import data.
 - Web images: preview Wikimedia Commons results in the quiz editor, choose a reviewed random photo set, and swipe through preloaded views while answering. Image choices have their own queries.
 - Category Editor: organize quiz categories and quizzes in external storage for offline learning.

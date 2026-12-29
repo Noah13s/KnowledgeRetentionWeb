@@ -15,11 +15,13 @@ import Icon from '../../components/Icon';
 import StoredImage from '../../components/StoredImage';
 import { showToast } from '../../lib/toast';
 import { markBackupNeeded } from '../../lib/backupStatus';
-import { loadCategoriesJson, loadQuizJsonFiles, invalidateQuizFilesCache } from '../../lib/quizFiles';
+import { loadCategoriesJson, loadQuizJsonFiles, invalidateQuizFilesCache, readQuizFilesForSync } from '../../lib/quizFiles';
 import { saveQuizToStorage } from '../../lib/quizStorage';
 import { warmupLocalLlmIfDownloaded } from '../../lib/localLlm';
 import { getQuizAnswerCounts, getQuizStatsKey, prioritizeDifficultQuizzes, moveQuizHistory } from '../../lib/quizStats';
 import { getExcludedCategoryIds, getSelectableCategoryIds, setCategoriesDisabled } from '../../lib/categorySelection';
+import { LIBRARY_REMOTE_CHANGE, withLibraryWrite } from '../../lib/librarySync';
+import { libraryHash } from '../../lib/librarySyncPlan';
 
 function makeId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -239,6 +241,14 @@ export default function CategoryPage() {
   }, [addedCategoryIds]);
 
   useEffect(() => {
+    const refresh = () => {
+      invalidateQuizImageUsageCache();
+    };
+    window.addEventListener(LIBRARY_REMOTE_CHANGE, refresh);
+    return () => window.removeEventListener(LIBRARY_REMOTE_CHANGE, refresh);
+  }, []);
+
+  useEffect(() => {
     if (hasLoaded) return;
 
     const run = async () => {
@@ -321,10 +331,10 @@ export default function CategoryPage() {
             const categoryId = getQuizCategoryId(quiz, migratedCategories);
             return categoryId ? selectedCategorySet.has(categoryId) : false;
           });
-          const merged = [
-            ...prev.map((quiz) => migrateQuizObject(quiz, migratedCategories)),
-            ...selectedFromLoaded,
-          ];
+          const previous = prev.map((quiz) => migrateQuizObject(quiz, migratedCategories));
+          const selectedKeys = new Set(previous.map(quiz => quiz.syncId ?? quizKey(quiz, migratedCategories)));
+          const merged = [...loadedQuizzes.filter(quiz => selectedKeys.has(quiz.syncId ?? quizKey(quiz, migratedCategories)) ||
+            selectedKeys.has(quizKey(quiz, migratedCategories))), ...selectedFromLoaded];
           const seen = new Set<string>();
           const excluded = getExcludedCategoryIds(migratedCategories);
           return merged.filter((quiz) => {
@@ -355,7 +365,7 @@ export default function CategoryPage() {
       setIsLoadingQuizzes(false);
     };
 
-    run();
+    void withLibraryWrite(run);
   }, [hasLoaded, setAvailableQuizzes, setCategories, setExternalBasePath, setHasLoaded, setQuizzes]);
 
   useEffect(() => {
@@ -739,7 +749,8 @@ export default function CategoryPage() {
 
   async function removeQuizFromStorage(targetQuiz: Quiz, exceptPath?: string): Promise<number> {
     const targetKey = quizKey(targetQuiz, categories);
-    const quizFiles = await loadQuizJsonFiles();
+    const quizFiles = await readQuizFilesForSync();
+    await assertUnchangedQuiz(targetQuiz, quizFiles);
     let removedCount = 0;
 
     for (const file of quizFiles) {
@@ -768,6 +779,16 @@ export default function CategoryPage() {
     }
 
     return removedCount;
+  }
+
+  async function assertUnchangedQuiz(original: Quiz, files: Awaited<ReturnType<typeof loadQuizJsonFiles>>) {
+    const source = files.find(file => file.path === original.storagePath);
+    const current = source && extractQuizzes(migrateQuizPayload(source.data, categories), source.path)
+      .find(quiz => quizKey(quiz, categories) === quizKey(original, categories));
+    const opened = migrateQuizObject(original, categories);
+    if (!current || await libraryHash(stripQuizStoragePath(current)) !== await libraryHash(stripQuizStoragePath(opened))) {
+      throw new Error('This quiz changed since you opened it. Reopen it to see the latest version.');
+    }
   }
 
   const isDeselectMode =
@@ -845,7 +866,8 @@ export default function CategoryPage() {
       };
 
       invalidateQuizFilesCache();
-      const files = await loadQuizJsonFiles();
+      const files = await readQuizFilesForSync();
+      if (originalQuiz) await assertUnchangedQuiz(originalQuiz, files);
       const fileName = await saveQuizToStorage(files, quizToSave, originalQuiz, q => quizKey(q, categories), {
         exists: async path => {
           try { await Filesystem.stat({ path, directory: Directory.External }); return true; }
@@ -917,7 +939,7 @@ export default function CategoryPage() {
     return (
       <ImagePage
         mode="picker"
-        onPick={handleImagePicked}
+        onPick={path => withLibraryWrite(() => handleImagePicked(path))}
         onCancel={handleImagePickCancel}
       />
     );
@@ -939,8 +961,8 @@ export default function CategoryPage() {
             : normalizeCategoryPath(categoryPath.join('/'))
         }
         externalBasePath={externalBasePath}
-        onSave={handleQuizEditorSave}
-        onDelete={editingQuiz ? handleQuizEditorDelete : undefined}
+        onSave={(quiz, original) => withLibraryWrite(() => handleQuizEditorSave(quiz, original))}
+        onDelete={editingQuiz ? quiz => withLibraryWrite(() => handleQuizEditorDelete(quiz)) : undefined}
         onCancel={handleQuizEditorCancel}
       />
     );
@@ -966,7 +988,7 @@ export default function CategoryPage() {
         onBack={categoryPath.length > 0 ? goBack : undefined}
         actions={!isSelectionMode ? (
           <>
-            <button className="icon-button" onClick={createCategory} aria-label="New category"><Icon name="folder" /><span className="desktop-action-label">New category</span></button>
+            <button className="icon-button" onClick={() => void withLibraryWrite(createCategory)} aria-label="New category"><Icon name="folder" /><span className="desktop-action-label">New category</span></button>
             <button className="button-primary button-with-icon" onClick={() => openQuizEditor(null)}><Icon name="add" /> Quiz</button>
           </>
         ) : undefined}
@@ -976,7 +998,7 @@ export default function CategoryPage() {
         <div className="category-selection-toolbar">
           <button className="button-cancel" onClick={cancelSelection}>Cancel</button>
           <strong>{selectedCategoryIds.length} selected</strong>
-          <button className="button-secondary" disabled={!selectedCategoryIds.length || isSavingCategories} onClick={() => void toggleSelectedCategories()}>
+          <button className="button-secondary" disabled={!selectedCategoryIds.length || isSavingCategories} onClick={() => void withLibraryWrite(toggleSelectedCategories)}>
             {isSavingCategories ? 'Saving…' : selectedAreDisabled ? 'Reactivate' : 'Deactivate'}
           </button>
           <button
@@ -988,7 +1010,7 @@ export default function CategoryPage() {
           </button>
           <button className="icon-button" disabled={selectedCategoryIds.length !== 1} onClick={renameCategory} aria-label="Rename"><Icon name="edit" /></button>
           <button className="icon-button" disabled={selectedCategoryIds.length !== 1} onClick={() => setIsPickingImage(true)} aria-label="Set image"><Icon name="images" /></button>
-          <button className="icon-button button-danger" disabled={selectedCategoryIds.length === 0} onClick={deleteCategories} aria-label="Delete"><Icon name="trash" /></button>
+          <button className="icon-button button-danger" disabled={selectedCategoryIds.length === 0} onClick={() => void withLibraryWrite(deleteCategories)} aria-label="Delete"><Icon name="trash" /></button>
         </div>
       ) : (
         <div className="category-browse-toolbar">
@@ -1092,7 +1114,7 @@ export default function CategoryPage() {
           open={renameModalOpen}
           message={'Enter a new name for this category:'}
           defaultValue={renameInitialValue}
-          onConfirm={performRenameCategory}
+          onConfirm={value => withLibraryWrite(() => performRenameCategory(value))}
         />
     </div>
   );

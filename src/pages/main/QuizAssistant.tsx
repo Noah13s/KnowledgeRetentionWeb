@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import PageHeader from '../../components/PageHeader';
+import LibrarySyncStatus from '../../components/LibrarySyncStatus';
+import { LIBRARY_REMOTE_CHANGE } from '../../lib/librarySync';
 import { recordAssistantDiagnostic } from '../../lib/assistantDiagnostics';
 import { askQuizAssistant } from '../../lib/localLlm';
 import { applyApprovedChange, displayListing, readAssistantLibrary } from '../../lib/quizAssistantStorage';
@@ -53,9 +55,13 @@ export default function QuizAssistant() {
 
     useEffect(() => {
         let mounted = true;
-        void readAssistantLibrary().then(result => { if (mounted) setLibrary(result); })
-            .catch(reason => { if (mounted) setError(describe(reason)); });
-        return () => { mounted = false; };
+        const refresh = () => {
+            void readAssistantLibrary().then(result => { if (mounted) setLibrary(result); })
+                .catch(reason => { if (mounted) setError(describe(reason)); });
+        };
+        refresh();
+        window.addEventListener(LIBRARY_REMOTE_CHANGE, refresh);
+        return () => { mounted = false; window.removeEventListener(LIBRARY_REMOTE_CHANGE, refresh); };
     }, []);
 
     useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length, thinking]);
@@ -206,6 +212,7 @@ export default function QuizAssistant() {
     return <div className="screen">
         <PageHeader title="Quiz assistant" />
         <div className="assistant-page">
+            <LibrarySyncStatus />
             <details className="disclosure assistant-mcp">
                 <summary>Import or export</summary>
                 <div className="disclosure__content stack">

@@ -12,6 +12,8 @@ export interface Category {
 }
 
 export interface Quiz {
+  /** Permanent identity retained when a quiz changes name or category. */
+  syncId?: string;
   /** Actual file used to load this quiz. Runtime-only; never written into quiz JSON. */
   storagePath?: string;
   quizName: string;

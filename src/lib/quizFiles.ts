@@ -24,7 +24,7 @@ async function collectJsonPaths(path: string): Promise<string[]> {
     return nestedPaths.flat();
 }
 
-async function readJsonFiles(paths: string[]): Promise<LoadedQuizJsonFile[]> {
+async function readJsonFiles(paths: string[], strict = false): Promise<LoadedQuizJsonFile[]> {
     const results: Array<LoadedQuizJsonFile | null> = new Array(paths.length).fill(null);
     let nextIndex = 0;
 
@@ -40,6 +40,7 @@ async function readJsonFiles(paths: string[]): Promise<LoadedQuizJsonFile[]> {
                 });
                 results[index] = { path, data: parseStoredJson(file.data as string) };
             } catch (error) {
+                if (strict) throw error;
                 console.warn(`Skipping unreadable quiz file: ${path}`, error);
             }
         }
@@ -48,6 +49,11 @@ async function readJsonFiles(paths: string[]): Promise<LoadedQuizJsonFile[]> {
     const workerCount = Math.min(READ_CONCURRENCY, paths.length);
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
     return results.filter((file): file is LoadedQuizJsonFile => file !== null);
+}
+
+export async function readQuizFilesForSync(): Promise<LoadedQuizJsonFile[]> {
+    await ensureAppDataDirectories();
+    return readJsonFiles(await collectJsonPaths('quizzes'), true);
 }
 
 export function loadQuizJsonFiles(): Promise<LoadedQuizJsonFile[]> {

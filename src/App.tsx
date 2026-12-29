@@ -11,6 +11,7 @@ import { ensureAppDataDirectories } from './lib/appData';
 import { warmupLocalLlmIfDownloaded, getLlmRuntime, setLlmAppActive } from './lib/localLlm';
 import { loadCategoriesJson, loadQuizJsonFiles } from './lib/quizFiles';
 import { installInteractionSounds, setSoundAppActive } from './lib/sounds';
+import { installLibrarySync, setLibrarySyncActive } from './lib/librarySync';
 import type { ToastDetail } from './lib/toast';
 import { showToast } from './lib/toast';
 import {
@@ -64,6 +65,7 @@ function QuizReminderManager() {
 export default function App() {
   const [toast, setToast] = useState<ToastDetail | null>(null);
   useEffect(() => installInteractionSounds(), []);
+  useEffect(() => installLibrarySync(), []);
   const routerBase = import.meta.env.BASE_URL === '/'
     ? undefined
     : import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -73,7 +75,7 @@ export default function App() {
     let nativeActive = true;
     let nativeEventReceived = false;
     let removeListener: (() => Promise<void>) | undefined;
-    const setActive = (active: boolean) => { setLlmAppActive(active); setSoundAppActive(active); };
+    const setActive = (active: boolean) => { setLlmAppActive(active); setSoundAppActive(active); setLibrarySyncActive(active); };
     const update = () => setActive(nativeActive && document.visibilityState !== 'hidden');
     const hide = () => setActive(false);
     update();

@@ -12,6 +12,7 @@ import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
 import { showToast } from '../../lib/toast';
 import { getBackupStatus, markBackupCurrent, markBackupNeeded, subscribeBackupStatus } from '../../lib/backupStatus';
+import { withLibraryWrite } from '../../lib/librarySync';
 import { importQuizHistoryJson } from '../../lib/quizStats';
 import { invalidateCategoriesJsonCache, invalidateQuizFilesCache, loadCategoriesJson, loadQuizJsonFiles } from '../../lib/quizFiles';
 import { backUpToDrive, restoreDriveBackup, isBackupPath } from '../../lib/driveBackup';
@@ -884,8 +885,8 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
             const restored = await restoreDriveBackup(accessToken, (done, total) => setBackupProgress(`${done} of ${total} files checked`));
             if (restored) {
                 await reloadAfterRestore();
-                if (restored.hasLocalExtras) markBackupNeeded();
-                else markBackupCurrent(restored.totalBytes);
+                markBackupNeeded();
+                if (!restored.hasLocalExtras) markBackupCurrent(restored.totalBytes);
                 showToast(`${restored.files} files restored`);
                 return;
             }
@@ -1077,7 +1078,7 @@ export default function ImagePage({ mode = 'browse', onPick, onCancel }: ImageLi
                         {backupProgress ? <p role="status">{backupProgress}</p>
                             : backupStatus.lastBackupAt && <p>Last backup {new Date(backupStatus.lastBackupAt).toLocaleString()}</p>}
                         <button className="button-secondary" onClick={handleExportAll} disabled={isExporting || isImporting}>{isExporting ? "Backing up…" : "Back up now"}</button>
-                        <button className="button-secondary" onClick={handleImportAll} disabled={isExporting || isImporting}>{isImporting ? "Restoring…" : "Restore backup"}</button>
+                        <button className="button-secondary" onClick={() => void withLibraryWrite(handleImportAll)} disabled={isExporting || isImporting}>{isImporting ? "Restoring…" : "Restore backup"}</button>
                     </div>
                 </details>
             )}

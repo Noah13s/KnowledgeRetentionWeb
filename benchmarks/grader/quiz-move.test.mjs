@@ -5,8 +5,10 @@ import ts from 'typescript';
 async function module(file) {
     let source = await fs.readFile(file, 'utf8');
     if (file.endsWith('quizStorage.ts')) {
-        const validation = ts.transpileModule(await fs.readFile('src/lib/quizValidation.ts', 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-        source = source.replace("from './quizValidation'", "from 'data:text/javascript;base64," + Buffer.from(validation).toString('base64') + "'");
+        for (const name of ['quizValidation', 'quizStoragePath', 'quizIdentity']) {
+            const dependency = ts.transpileModule(await fs.readFile(`src/lib/${name}.ts`, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+            source = source.replaceAll(`from './${name}'`, `from 'data:text/javascript;base64,${Buffer.from(dependency).toString('base64')}'`);
+        }
     }
     const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
     return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
@@ -42,6 +44,7 @@ test('moving a legacy-array quiz writes its destination first and preserves neig
     assert.equal(f.disk.has('quizzes/old-copy.json'), false);
     assert.equal(f.disk.get(path).categoryId, 'new');
     assert.equal(f.disk.get(path).storagePath, undefined);
+    assert.match(f.disk.get(path).syncId, /^[0-9a-f]{64}$/);
 });
 test('occupied destination or same identity is rejected before changing any files', async () => {
     for (const target of [moved, { ...other, category: moved.category }]) {

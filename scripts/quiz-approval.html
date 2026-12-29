@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { margin: 0; padding: 14px; }
+    h2 { font-size: 1.15rem; margin: 0; }
+    h3 { font-size: .95rem; margin-block: 0 .4rem; }
+    #category { margin: .25rem 0 .75rem; }
+    #versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
+    section { border: 1px solid GrayText; border-radius: .75rem; padding: .8rem; overflow-wrap: anywhere; }
+    dl { margin: 0; }
+    dt { font-weight: 600; }
+    dd { margin: 0 0 .4rem; white-space: pre-wrap; }
+    dd:last-child { margin-bottom: 0; }
+    button { font: inherit; margin-top: .8rem; padding: .45rem .85rem; border-radius: .5rem; border: 1px solid GrayText; cursor: pointer; }
+    #status { margin: .5rem 0 0; }
+</style>
+</head>
+<body>
+<h2 id="heading">Review quiz change</h2>
+<p id="category" hidden></p>
+<div id="versions"></div>
+<button id="apply" type="button" disabled>Apply change</button>
+<p id="status" role="status">Loading preview…</p>
+<script>
+    const heading = document.querySelector('#heading');
+    const category = document.querySelector('#category');
+    const versions = document.querySelector('#versions');
+    const apply = document.querySelector('#apply');
+    const status = document.querySelector('#status');
+    const pending = new Map();
+    let sequence = 0;
+    let token;
+    let initialized = false;
+    let finished = false;
+    const post = message => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+
+    function rpc(method, params) {
+        return new Promise((resolve, reject) => {
+            const id = ++sequence;
+            const timer = setTimeout(() => {
+                pending.delete(id);
+                reject(new Error('ChatGPT did not respond.'));
+            }, 12000);
+            pending.set(id, message => {
+                clearTimeout(timer);
+                if (message.error) reject(new Error(message.error.message));
+                else resolve(message.result);
+            });
+            post({ id, method, params });
+        });
+    }
+
+    function version(label, values) {
+        const section = document.createElement('section');
+        const title = document.createElement('h3');
+        title.textContent = label;
+        const list = document.createElement('dl');
+        for (const [label, value] of [
+            ['Name', values.name],
+            ['Question', values.question],
+            ['Answer', values.answer],
+            ['Items', values.items?.map((item, index) => (index + 1) + '. ' + item).join('\n')],
+            ['Explanation', values.explanation],
+        ]) {
+            if (!value) continue;
+            const term = document.createElement('dt');
+            const definition = document.createElement('dd');
+            term.textContent = label;
+            definition.textContent = value;
+            list.append(term, definition);
+        }
+        section.append(title, list);
+        return section;
+    }
+
+    function show(result, metadata) {
+        if (!result?.action || !metadata?.token || token) return;
+        token = metadata.token;
+        heading.textContent = result.action + ' quiz';
+        category.textContent = result.category || 'Uncategorized';
+        category.hidden = false;
+        if (result.before) versions.append(version('Current', result.before));
+        if (result.after) versions.append(version('Proposed', result.after));
+        status.textContent = '';
+        apply.disabled = false;
+    }
+
+    window.addEventListener('message', event => {
+        if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+        const message = event.data;
+        if (pending.has(message.id)) {
+            const finish = pending.get(message.id);
+            pending.delete(message.id);
+            finish(message);
+        } else if (message.method === 'ui/notifications/tool-result') {
+            show(message.params.structuredContent, message.params._meta);
+        }
+    });
+
+    rpc('ui/initialize', {
+        protocolVersion: '2026-01-26',
+        appInfo: { name: 'Quiz change approval', version: '1.0.0' },
+        appCapabilities: {},
+    }).then(() => {
+        initialized = true;
+        post({ method: 'ui/notifications/initialized', params: {} });
+        post({ method: 'ui/notifications/size-changed', params: { height: document.body.scrollHeight } });
+    }).catch(() => { if (!token) status.textContent = 'Could not load the preview. Ask for a new preview.'; });
+    new ResizeObserver(() => {
+        if (initialized) post({ method: 'ui/notifications/size-changed', params: { height: document.body.scrollHeight } });
+    }).observe(document.body);
+
+    apply.addEventListener('click', async event => {
+        if (!event.isTrusted || !token || apply.disabled || finished) return;
+        apply.disabled = true;
+        status.textContent = 'Applying…';
+        const args = { token };
+        try {
+            const response = await rpc('tools/call', { name: 'quiz_apply_approved_change', arguments: args });
+            const output = response.structuredContent ?? response.result?.structuredContent;
+            if (!output) throw new Error('Try Apply change again.');
+            finished = true;
+            status.textContent = output.message;
+            if (output.applied) apply.textContent = 'Applied';
+        } catch {
+            status.textContent = 'Could not confirm the change. Try Apply change again.';
+            apply.disabled = false;
+        }
+    });
+</script>
+</body>
+</html>

@@ -61,3 +61,7 @@ export function usePersistentState<T>(
 export function resetPersistentState(key: string) {
   registry.delete(key);
 }
+
+export function updatePersistentState<T>(key: string, value: T) {
+  registry.get(key)?.setState(value);
+}

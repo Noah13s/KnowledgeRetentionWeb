@@ -17,6 +17,7 @@ const source = (await fs.readFile('src/lib/localLlm.ts', 'utf8'))
 let sequence = 0;
 function environment(saved = null) {
   globalThis.window = globalThis;
+  globalThis.dispatchEvent = () => true;
   globalThis.localStorage = { getItem: () => saved ?? JSON.stringify({ modelUrl: 'https://test.invalid/Qwen3-4B-Instruct-2507-custom.gguf' }), setItem() {} };
   globalThis.mockFiles = {
     stat: async () => ({ size: 100 }), getUri: async ({ path }) => ({ uri: `file://${path}` }),

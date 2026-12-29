@@ -139,6 +139,7 @@ export async function setLlmConfig(partial: Partial<LlmConfig>): Promise<void> {
         graderPreparation = null;
         graderWarmupPromise = null;
         saveConfig(currentConfig);
+        if (changesServer) window.dispatchEvent(new Event('library-config-change'));
         if (changesServer && appLifecycleManaged && serverAppActive && currentConfig.mode === 'online') {
             // Start after the configuration queue has settled.
             window.setTimeout(() => { void ensureServerSession().catch(() => {}); }, 0);

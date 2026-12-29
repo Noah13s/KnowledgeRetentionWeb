@@ -36,6 +36,7 @@ function saveBackupStatus(status: BackupStatus): void {
 
 export function markBackupNeeded(): void {
     revision++;
+    window.dispatchEvent(new Event('library-local-change'));
     const current = getBackupStatus();
     if (current.needsBackup) return;
     saveBackupStatus({ ...current, needsBackup: true });
